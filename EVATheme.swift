@@ -295,7 +295,7 @@ public func drawEVATheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX: 
         // and impact amplitude use those channels. The HUD transition uses elapsed seconds.
         reactiveFX.gearShiftProgress = (age + entranceDelay) / timeline
         reactiveFX.gearShiftPulse = pressure
-        ground = evaGroundFrame(dMax(0.0, age), pressure)
+        ground = evaGroundFrame(dMax(0.0, age), pressure, !changing)
     } else {
         reactiveFX.gearShiftProgress = 0.0
     }
@@ -303,16 +303,44 @@ public func drawEVATheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX: 
     if changing {
         let p = dClamp(ctx.fx.gearShiftElapsedSec / duration, 0.0, 1.0)
         renderAsukaGearTransition(canvas, frame, previous, current, p)
+        return
+    }
+    if let release = ground?.roarRelease {
+        asukaX1RoarScene(canvas, frame, current, release)
     } else {
         evaScene(canvas, frame, current, 1.0)
     }
 }
 
+private func evaNavViewportSlot(_ f: EVAFrame) -> SlotPlacement {
+    let dock = f.stage.navSlot.rect
+    let visible = DashRect(x: dock.x, y: dock.y, width: dock.width, height: dock.height * f.mapMix)
+    return SlotPlacement(rect: visible, alpha: f.mapMix, scale: f.stage.navSlot.scale)
+}
+
+private struct AsukaX1Projection {
+    let origin: DashPoint
+    let at: DashPoint
+    let scale: Double
+}
+
+private func asukaX1Project(_ c: DashCanvas, _ projection: AsukaX1Projection?) {
+    if let lens = projection {
+        c.translate(dx: lens.at.x, dy: lens.at.y)
+        c.scale(sx: lens.scale, sy: lens.scale)
+        c.translate(dx: -lens.origin.x, dy: -lens.origin.y)
+    }
+}
+
 // Clip readable layers in physical screen coordinates, before applying a moving slice's offset.
 private func evaScene(_ canvas: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ hud: Double,
-                            _ zoom: Double = 1.0, _ dx: Double = 0.0, _ dy: Double = 0.0, _ spin: Double = 0.0) {
+                      _ zoom: Double = 1.0, _ dx: Double = 0.0, _ dy: Double = 0.0, _ spin: Double = 0.0,
+                      camera: AsukaX1Projection? = nil, refraction: AsukaX1Projection? = nil) {
     let portrait = evaPortraitRect(f, g, zoom)
+    let fixedMap = camera != nil && refraction == nil && f.mapMix > 0.015
     canvas.save()
+    asukaX1Project(canvas, refraction)
+    asukaX1Project(canvas, camera)
     canvas.translate(dx: dx, dy: dy)
     evaBackdrop(canvas, f, g, portrait)
     if g.kind == AsukaStage.X1 && portrait.height > 0.0 {
@@ -325,22 +353,33 @@ private func evaScene(_ canvas: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalett
     canvas.restore()
     canvas.save()
     canvas.clipOutKeepouts()
+    if fixedMap {
+        canvas.save()
+    }
+    asukaX1Project(canvas, refraction)
+    asukaX1Project(canvas, camera)
     canvas.translate(dx: dx, dy: dy)
     if g.kind != AsukaStage.X1 {
         evaStageHardware(canvas, f, g, portrait)
     }
     evaWatermark(canvas, f, g, portrait.midX)
     evaPortrait(canvas, f, g, portrait, spin)
+    if fixedMap {
+        canvas.restore()
+    }
     let dock = f.stage.navSlot.rect
-    if f.mapMix > 0.015 {
-        let visible = DashRect(x: dock.x, y: dock.y, width: dock.width, height: dock.height * f.mapMix)
-        let slot = SlotPlacement(rect: visible, alpha: f.mapMix, scale: f.stage.navSlot.scale)
+    if f.mapMix > 0.015 && refraction == nil {
+        let slot = evaNavViewportSlot(f)
         let pal = DashThemePalette(isDark: true, bgPrimary: evaBlack, surfaceFill: g.bgGlow, surfaceStroke: g.primary,
                                    trackFill: g.bgGlow, textPrimary: g.coreWhite, textSecondary: g.secondary,
                                    textMuted: g.primary, accentPrimary: g.primary, accentSecondary: g.secondary,
                                    accentWarn: evaAmber, accentDanger: evaRed, accentRegen: evaGreen)
         drawNavViewportWidget(canvas: canvas, slot: slot, slideOffsetX: f.stage.navSlideOffsetX, ctx: f.ctx,
                               pal: pal, frameStyle: NavFrameStyle.seamlessVignette)
+    }
+    if fixedMap {
+        asukaX1ClipOutMap(canvas, f)
+        asukaX1Project(canvas, camera)
     }
     let deckTop = dLerp(f.deck.y, dock.maxY + mHy(f.ctx.metrics, 5.0), f.mapMix)
     let deck = DashRect(x: f.deck.x, y: deckTop, width: f.deck.width, height: f.footerY - deckTop)
@@ -1125,9 +1164,10 @@ private struct EVAGroundFrame {
     let elapsed: Double
     let pressure: Double
     let resting: AsukaRestingGround?
+    let roarRelease: Double?
 }
 
-private func evaGroundFrame(_ elapsed: Double, _ pressure: Double) -> EVAGroundFrame {
+private func evaGroundFrame(_ elapsed: Double, _ pressure: Double, _ steady: Bool) -> EVAGroundFrame {
     var resting: AsukaRestingGround? = nil
     if elapsed >= asukaGroundSettledAge + 0.10 + asukaGroundFar.delay {
         let quantized = toDouble(roundInt(pressure * 512.0)) / 512.0
@@ -1137,7 +1177,9 @@ private func evaGroundFrame(_ elapsed: Double, _ pressure: Double) -> EVAGroundF
             bridge: asukaGroundBridge(asukaGroundArtboard, asukaGroundSettledAge, quantized)
         )
     }
-    return EVAGroundFrame(elapsed: elapsed, pressure: pressure, resting: resting)
+    let release = dRem(elapsed, asukaX1BreathPeriod) - asukaX1ReleaseAt
+    let roarRelease: Double? = steady && release >= 0.0 && release < 1.45 ? release : nil
+    return EVAGroundFrame(elapsed: elapsed, pressure: pressure, resting: resting, roarRelease: roarRelease)
 }
 
 private func asukaGroundFloor(_ c: DashCanvas, _ f: EVAFrame, _ pose: AsukaSpritePose) {
@@ -1224,8 +1266,8 @@ private struct EVALens {
 }
 
 private let evaUnit01Lenses = [
-    EVALens(x: 0.337, y: 0.359, radius: 0.020),
-    EVALens(x: 0.408, y: 0.349, radius: 0.023)
+    EVALens(x: 221.6 / 646.0, y: 307.5 / 900.0, radius: 11.0 / 900.0),
+    EVALens(x: 264.6 / 646.0, y: 302.8 / 900.0, radius: 9.0 / 900.0)
 ]
 
 private let evaUnit02Lenses = [
@@ -1235,76 +1277,113 @@ private let evaUnit02Lenses = [
     EVALens(x: 0.331, y: 0.333, radius: 0.014)
 ]
 
-private func asukaSpriteQuad(_ path: DashPath, _ pose: AsukaSpritePose, _ cx: Double, _ cy: Double, _ x: Double, _ y: Double) {
-    let control = asukaSpritePoint(pose, cx, cy)
-    let end = asukaSpritePoint(pose, x, y)
-    path.quadTo(control.x, control.y, end.x, end.y)
+private func asukaX1Quad(_ path: DashPath, _ a: DashPoint, _ b: DashPoint, _ c: DashPoint, _ d: DashPoint) {
+    path.moveTo(a.x, a.y)
+    path.lineTo(b.x, b.y)
+    path.lineTo(c.x, c.y)
+    path.lineTo(d.x, d.y)
+    path.close()
 }
 
 private let asukaX1MouthRim = [
-    DashPoint(x: 214.0, y: 368.0), DashPoint(x: 229.0, y: 372.0),
-    DashPoint(x: 249.0, y: 378.0), DashPoint(x: 253.0, y: 380.0), DashPoint(x: 264.0, y: 365.0),
-    DashPoint(x: 277.0, y: 354.0)
+    DashPoint(x: 214.0, y: 326.6), DashPoint(x: 231.5, y: 330.9), DashPoint(x: 246.0, y: 335.0),
+    DashPoint(x: 250.0, y: 336.2), DashPoint(x: 259.0, y: 329.5), DashPoint(x: 268.0, y: 322.0)
 ]
 
-// The corners of the mouth stay tethered to the cheeks as the bottom lip pulls down.
-private func asukaX1Throat(_ c: DashCanvas, _ pose: AsukaSpritePose, _ jaw: AsukaSpritePose) {
-    let farHinge = asukaSpritePoint(pose, 184.0, 363.0)
-    let nearHinge = asukaSpritePoint(pose, 297.0, 337.0)
-    let farFold = lerpPoint(asukaSpritePoint(pose, 211.0, 367.0), asukaSpritePoint(jaw, 203.0, 367.0), 0.56)
-    let nearFold = lerpPoint(asukaSpritePoint(pose, 279.0, 354.0), asukaSpritePoint(jaw, 285.0, 349.0), 0.61)
-    let nearLip = asukaSpritePoint(jaw, 291.0, 343.0)
+// The sockets, grinding faces and short cutting edges turn with their respective castings.
+private func asukaX1Tooth(_ enamel: DashPath, _ shade: DashPath, _ pose: AsukaSpritePose,
+                          _ x1: Double, _ y1: Double, _ x2: Double, _ y2: Double, _ tx: Double, _ ty: Double, _ cut: Double) {
+    let left = asukaSpritePoint(pose, x1, y1)
+    let right = asukaSpritePoint(pose, x2, y2)
+    let depth = ty - 0.5 * (y1 + y2)
+    let shoulder = asukaSpritePoint(pose, x2 - 0.35, y2 + 0.42 * depth)
+    let bevel = asukaSpritePoint(pose, tx + 0.5 * cut, ty - 0.16 * depth)
+    let edge = asukaSpritePoint(pose, tx - 0.5 * cut, ty)
+    enamel.moveTo(left.x, left.y)
+    enamel.lineTo(right.x, right.y)
+    enamel.lineTo(shoulder.x, shoulder.y)
+    enamel.lineTo(bevel.x, bevel.y)
+    enamel.lineTo(edge.x, edge.y)
+    enamel.close()
+    asukaX1Quad(shade, lerpPoint(left, right, 0.55), right, shoulder, bevel)
+}
+
+// Both rims trace the bite seam in the SVG. The cheek intakes sit outside this opening.
+private func asukaX1Throat(_ c: DashCanvas, _ face: AsukaX1FacePose, _ release: Double?) {
+    // Steel guide rails bridge the ends of the bite under the fixed cheek intakes.
+    let guides = DashPath()
+    let guideBevels = DashPath()
+    let walls = DashPath()
+    for i in 0..<2 {
+        let index = i == 0 ? 0 : asukaX1MouthRim.count - 1
+        let p = asukaX1MouthRim[index]
+        let hinge = i == 0 ? DashPoint(x: 208.1, y: 325.0) : DashPoint(x: 274.0, y: 317.6)
+        let atSkull = asukaSpritePoint(face.head, hinge.x, hinge.y)
+        let atJaw = asukaSpritePoint(face.jaw, hinge.x, hinge.y)
+        let top = asukaSpritePoint(face.head, p.x, p.y)
+        let bottom = asukaSpritePoint(face.jaw, p.x, p.y)
+        asukaX1Quad(guides, atSkull, top, bottom, atJaw)
+        asukaX1Quad(guideBevels, lerpPoint(atSkull, top, 0.21), lerpPoint(atSkull, top, 0.58),
+                    lerpPoint(atJaw, bottom, 0.59), lerpPoint(atJaw, bottom, 0.30))
+        let inset = i == 0 ? 6.0 : -4.5
+        let upperWall = asukaSpritePoint(face.head, p.x + inset, p.y)
+        let lowerWall = asukaSpritePoint(face.jaw, p.x + 0.45 * inset, p.y)
+        asukaX1Quad(walls, top, bottom, lowerWall, lerpPoint(upperWall, lowerWall, 0.34))
+    }
+    c.fillPath(path: guides, color: rgba(30.0, 31.0, 40.0))
+    c.fillPath(path: guideBevels, color: rgba(82.0, 86.0, 102.0))
     let throat = DashPath()
-    throat.moveTo(farHinge.x, farHinge.y)
     for i in 0..<asukaX1MouthRim.count {
         let p = asukaX1MouthRim[i]
-        let top = asukaSpritePoint(pose, p.x, p.y)
-        let lip = asukaSpritePoint(jaw, p.x, p.y)
-        let back = lerpPoint(top, lip, 0.43)
-        throat.lineTo(back.x, back.y)
+        let top = asukaSpritePoint(face.head, p.x, p.y)
+        if i == 0 {
+            throat.moveTo(top.x, top.y)
+        } else {
+            throat.lineTo(top.x, top.y)
+        }
     }
-    throat.lineTo(nearHinge.x, nearHinge.y)
-    throat.quadTo(nearFold.x, nearFold.y, nearLip.x, nearLip.y)
     for i in 0..<asukaX1MouthRim.count {
         let p = asukaX1MouthRim[asukaX1MouthRim.count - 1 - i]
-        let lip = asukaSpritePoint(jaw, p.x, p.y)
+        let lip = asukaSpritePoint(face.jaw, p.x, p.y)
         throat.lineTo(lip.x, lip.y)
     }
-    asukaSpriteQuad(throat, jaw, 201.0, 365.0, 188.0, 364.0)
-    throat.quadTo(farFold.x, farFold.y, farHinge.x, farHinge.y)
     throat.close()
-    c.fillPath(path: throat, color: rgba(39.0, 22.0, 33.0))
+    c.fillPath(path: throat, color: rgba(10.0, 8.0, 18.0))
     c.save()
     c.clipPath(path: throat)
-    let tongue = DashPath()
-    let base = asukaSpritePoint(jaw, 204.0, 369.0)
-    tongue.moveTo(base.x, base.y)
-    asukaSpriteQuad(tongue, jaw, 219.0, 363.0, 236.0, 369.0)
-    asukaSpriteQuad(tongue, jaw, 248.0, 375.0, 262.0, 360.0)
-    asukaSpriteQuad(tongue, jaw, 260.0, 377.0, 247.0, 383.0)
-    asukaSpriteQuad(tongue, jaw, 222.0, 374.0, 204.0, 369.0)
-    tongue.close()
-    c.fillPath(path: tongue, color: rgba(112.0, 55.0, 66.0))
-    let teeth = DashPath()
-    for i in 0..<3 {
-        let n = toDouble(i)
-        let x = 212.0 + 11.0 * n
-        let y = 367.6 + 2.7 * n
-        let rear = asukaSpritePoint(jaw, x, y + 2.0)
-        let tip = asukaSpritePoint(jaw, x + 1.5, y - 4.0 - n)
-        let front = asukaSpritePoint(jaw, x + 6.5, y + 3.0)
-        teeth.moveTo(rear.x, rear.y)
-        teeth.lineTo(tip.x, tip.y)
-        teeth.lineTo(front.x, front.y)
-        teeth.close()
+    c.fillPath(path: walls, color: rgba(36.0, 18.0, 34.0))
+    if let air = release {
+        if air >= 0.0 && air < 0.20 {
+            let center = asukaX1MouthCenter(face)
+            let glow = dSin(DASH_PI * air / 0.20)
+            c.drawRadialGlow(cx: center.x, cy: center.y, radius: 10.0 * face.head.unit,
+                             innerColor: rgba(80.0, 54.0, 106.0, 0.38 * glow), outerColor: rgba(36.0, 18.0, 34.0, 0.0))
+        }
     }
-    c.fillPath(path: teeth, color: rgba(213.0, 179.0, 151.0))
+    let upper = DashPath()
+    let upperShade = DashPath()
+    asukaX1Tooth(upper, upperShade, face.head, 215.0, 326.2, 223.0, 328.2, 220.8, 334.1, 3.5)
+    asukaX1Tooth(upper, upperShade, face.head, 225.2, 328.8, 234.0, 331.0, 231.1, 339.0, 4.3)
+    asukaX1Tooth(upper, upperShade, face.head, 236.7, 331.5, 243.8, 333.8, 241.0, 340.1, 3.7)
+    asukaX1Tooth(upper, upperShade, face.head, 246.0, 334.5, 252.3, 333.8, 249.3, 341.2, 3.3)
+    asukaX1Tooth(upper, upperShade, face.head, 254.0, 332.1, 260.0, 327.9, 256.4, 337.8, 3.4)
+    asukaX1Tooth(upper, upperShade, face.head, 262.0, 326.4, 267.5, 321.5, 264.5, 332.0, 3.0)
+    c.fillPath(path: upper, color: rgba(222.0, 224.0, 238.0))
+    c.fillPath(path: upperShade, color: rgba(132.0, 141.0, 159.0))
+    let lower = DashPath()
+    let lowerShade = DashPath()
+    asukaX1Tooth(lower, lowerShade, face.jaw, 216.0, 327.6, 224.4, 329.8, 221.3, 323.1, 3.6)
+    asukaX1Tooth(lower, lowerShade, face.jaw, 227.5, 330.7, 236.2, 333.1, 231.6, 325.0, 4.1)
+    asukaX1Tooth(lower, lowerShade, face.jaw, 239.1, 334.0, 247.5, 336.1, 243.3, 329.0, 3.8)
+    asukaX1Tooth(lower, lowerShade, face.jaw, 250.4, 337.0, 258.0, 331.2, 254.1, 326.7, 3.2)
+    asukaX1Tooth(lower, lowerShade, face.jaw, 260.8, 329.5, 267.1, 323.8, 264.4, 320.5, 2.8)
+    c.fillPath(path: lower, color: rgba(176.0, 184.0, 212.0))
+    c.fillPath(path: lowerShade, color: rgba(99.0, 110.0, 139.0))
     c.restore()
 }
 
 private let asukaX1BreathPeriod = 5.0
 private let asukaX1ReleaseAt = 2.36
-private let asukaX1BlowDuration = 0.22
 
 private struct AsukaX1FacePose {
     let head: AsukaSpritePose
@@ -1312,100 +1391,89 @@ private struct AsukaX1FacePose {
     let opening: Double
 }
 
-private func asukaX1FacePose(_ body: AsukaSpritePose, _ phase: Double) -> AsukaX1FacePose {
+private func asukaX1FacePose(_ body: AsukaSpritePose, _ phase: Double, _ sounding: Bool = true) -> AsukaX1FacePose {
     let release = phase - asukaX1ReleaseAt
     let raised = smoothstep((phase - 0.18) / 1.48) * (1.0 - smoothstep((release - 0.29) / 1.07))
     let recoil = smoothstep(release / 0.08) * (1.0 - smoothstep((release - 0.10) / 0.30))
+    var voice = 0.0
+    if sounding && release >= 0.0 && release < 0.38 {
+        let decay = 1.0 - smoothstep(release / 0.38)
+        voice = dSin(release * 2.0 * DASH_PI * 17.0) * decay
+    }
     let lift = raised - 0.17 * recoil
-    // In this downward-facing pose the crown stays near the nape while the brow and muzzle tilt up.
-    let head = asukaSpriteJoint(body, 236.0, 216.0, 1.45 * lift - 0.65 * recoil, 1.0 + 0.009 * lift,
-                                1.0 - 0.105 * lift, -2.6 * lift, -5.2 * lift + 2.5 * recoil)
+    // The skull pitches from the nape, keeping the brow, bite and chin on the crouching body's axis.
+    let head = asukaSpriteJoint(body, 232.5, 248.0, 0.65 * lift - 0.30 * recoil + 0.12 * voice, 1.0,
+                                1.0 - 0.044 * lift, -0.35 * lift, -3.7 * lift + 0.65 * recoil)
     let opening = smoothstep((phase - 0.52) / 1.55) * (1.0 - smoothstep((release - 0.30) / 0.76))
-    let jaw = asukaSpriteJoint(head, 254.0, 378.0, -3.0 * opening, 1.0, head.stretch * (1.0 - 0.12 * opening),
-                               -3.0 * opening, 40.0 * opening + 2.5 * recoil)
+    let jaw = asukaSpriteJoint(head, 269.5, 324.2, -1.25 * opening - 0.24 * voice, 1.0 - 0.035 * opening,
+                               head.stretch * (1.0 - 0.07 * opening), 1.1 * opening, 20.0 * opening + 0.55 * recoil + 1.25 * voice)
     return AsukaX1FacePose(head: head, jaw: jaw, opening: opening)
 }
 
-private func asukaX1Outlet(_ face: AsukaX1FacePose) -> AsukaSpritePose {
-    let top = asukaSpritePoint(face.head, 245.0, 377.5)
-    let bottom = asukaSpritePoint(face.jaw, 245.0, 377.5)
-    return AsukaSpritePose(w: face.head.w, h: face.head.h, pivot: DashPoint(x: 0.0, y: 0.0), at: lerpPoint(top, bottom, 0.55),
-                           unit: face.head.unit, stretch: 1.0, degrees: face.head.degrees - 11.0)
+private func asukaX1MouthCenter(_ face: AsukaX1FacePose) -> DashPoint {
+    let center = asukaX1MouthRim[2]
+    let top = asukaSpritePoint(face.head, center.x, center.y)
+    let bottom = asukaSpritePoint(face.jaw, center.x, center.y)
+    return lerpPoint(top, bottom, 0.5)
 }
 
-// The leading edge races out while the tail is still at the teeth. After cutoff the cloud travels from its emission pose.
-private func asukaX1Exhale(_ c: DashCanvas, _ body: AsukaSpritePose, _ face: AsukaX1FacePose, _ release: Double) {
-    guard release > 0.0 && release < 0.87 else { return }
-    let emitting = release < asukaX1BlowDuration
-    let axis = asukaX1Outlet(emitting ? face : asukaX1FacePose(body, asukaX1ReleaseAt + asukaX1BlowDuration))
-    let front = 148.0 * evaQuart(release / 0.42) + 52.0 * smoothstep(release / 0.87)
-    let detached = smoothstep((release - asukaX1BlowDuration) / (0.87 - asukaX1BlowDuration))
-    let tail = (front - 68.0 - 16.0 * detached) * smoothstep((release - asukaX1BlowDuration) / 0.39)
-    let span = dMax(0.001, (front - tail) / 160.0)
-    let thickness = smoothstep(release / 0.14) * (1.05 + 0.73 * detached)
-    let roll = smoothstep((release - 0.08) / 0.51)
-    let cloud = asukaSpriteJoint(axis, 0.0, 0.0, 0.0, span, thickness / span, -tail, -24.0 * detached)
-    let alpha = smoothstep(release / 0.055) * (1.0 - smoothstep((release - 0.22) / 0.65))
-    // Condensation thickens behind the leading edge; the curls rise and widen together after cutoff.
+private func asukaX1MouthBurst(_ c: DashCanvas, _ face: AsukaX1FacePose, _ release: Double, _ energy: Double, _ g: AsukaStagePalette) {
+    guard release < 0.30 else { return }
+    let origin = asukaX1MouthCenter(face)
+    c.save()
+    c.translate(dx: origin.x, dy: origin.y)
+    c.scale(sx: face.head.unit, sy: face.head.unit)
+    if release < 0.20 {
+        let flash = smoothstep(release / 0.018) * (1.0 - smoothstep((release - 0.025) / 0.175)) * energy
+        c.drawRadialGradient(cx: 0.0, cy: 0.0, radius: 12.0 + 32.0 * evaQuart(release / 0.20),
+                             colors: [rgba(252.0, 249.0, 255.0, 0.56 * flash), withAlpha(g.primary, 0.18 * flash), withAlpha(g.primary, 0.0)],
+                             locations: [0.0, 0.36, 1.0])
+    }
     for i in 0..<3 {
-        let n = toDouble(i)
-        let center = asukaSpritePoint(cloud, -69.0 - 38.0 * n, i == 1 ? -4.0 - 7.0 * roll : 1.0 + 3.0 * roll)
-        c.save()
-        c.translate(dx: center.x, dy: center.y)
-        c.scale(sx: 1.48, sy: 0.83)
-        c.drawRadialGradient(cx: 0.0, cy: 0.0, radius: axis.unit * thickness * (13.0 + 4.0 * n + 4.0 * roll),
-                             colors: [rgba(249.0, 248.0, 242.0, 0.68 * alpha), rgba(231.0, 234.0, 239.0, 0.45 * alpha), rgba(217.0, 222.0, 231.0, 0.0)],
-                             locations: [0.0, 0.42, 1.0])
-        c.restore()
+        let p = (release - 0.045 * toDouble(i)) / 0.21
+        if p > 0.0 && p < 1.0 {
+            let front = evaQuart(p)
+            let air = smoothstep(p / 0.10) * (1.0 - smoothstep(p)) * energy
+            c.save()
+            c.translate(dx: -9.0 * front, dy: 4.5 * front)
+            c.scale(sx: 1.04, sy: 0.42 + 0.37 * front)
+            c.drawArc(cx: 0.0, cy: 0.0, radius: 8.0 + 59.0 * front, startDeg: 0.0, endDeg: 360.0,
+                      color: rgba(238.0, 232.0, 255.0, 0.67 * air), lineWidth: 3.5 - 1.3 * p, cap: DashLineCap.round)
+            c.restore()
+        }
     }
-    let mist = DashPath()
-    mist.moveTo(cloud.at.x, cloud.at.y)
-    asukaSpriteQuad(mist, cloud, -24.0, -2.0, -58.0, -6.0)
-    asukaSpriteQuad(mist, cloud, -77.0, -12.0, -91.0, -9.0)
-    asukaSpriteQuad(mist, cloud, -107.0, -18.0 - 9.0 * roll, -120.0, -12.0 - 4.0 * roll)
-    asukaSpriteQuad(mist, cloud, -138.0, -21.0 - 6.0 * roll, -153.0, -12.0)
-    asukaSpriteQuad(mist, cloud, -164.0, -5.0 + 3.0 * roll, -156.0, 2.0 + 4.0 * roll)
-    asukaSpriteQuad(mist, cloud, -152.0, 6.0, -145.0, 3.0)
-    asukaSpriteQuad(mist, cloud, -152.0, 15.0, -135.0, 15.0)
-    asukaSpriteQuad(mist, cloud, -120.0, 24.0, -103.0, 12.0)
-    asukaSpriteQuad(mist, cloud, -89.0, 17.0, -73.0, 8.0)
-    asukaSpriteQuad(mist, cloud, -46.0, 8.0, 0.0, 3.0)
-    mist.close()
-    c.fillPath(path: mist, color: rgba(207.0, 211.0, 225.0, (0.32 - 0.14 * detached) * alpha))
-    let crest = DashPath()
-    let leading = asukaSpritePoint(cloud, -153.0, 1.0)
-    crest.moveTo(leading.x, leading.y)
-    asukaSpriteQuad(crest, cloud, -163.0, -12.0, -143.0, -17.0 - 4.0 * roll)
-    asukaSpriteQuad(crest, cloud, -126.0, -22.0 - 6.0 * roll, -111.0, -9.0 - 6.0 * roll)
-    asukaSpriteQuad(crest, cloud, -127.0, -18.0 - 5.0 * roll, -139.0, -11.0)
-    asukaSpriteQuad(crest, cloud, -153.0, -10.0, -153.0, 1.0)
-    crest.close()
-    c.fillPath(path: crest, color: rgba(250.0, 246.0, 237.0, 0.49 * alpha))
-    if emitting {
-        let valve = smoothstep(release / 0.055) * (1.0 - smoothstep((release - 0.11) / (asukaX1BlowDuration - 0.11)))
-        let jet = asukaSpriteJoint(axis, 0.0, 0.0, 0.0, dMin(1.0, front / 98.0), 1.0)
-        let path = DashPath()
-        path.moveTo(jet.at.x, jet.at.y)
-        asukaSpriteQuad(path, jet, -25.0, -2.0, -50.0, -1.0)
-        asukaSpriteQuad(path, jet, -73.0, -9.0, -97.0, -3.0)
-        asukaSpriteQuad(path, jet, -79.0, -3.0, -69.0, 3.0)
-        asukaSpriteQuad(path, jet, -45.0, 6.0, -29.0, 3.5)
-        asukaSpriteQuad(path, jet, -12.0, 2.3, 0.0, 4.0)
-        path.close()
-        c.fillPath(path: path, color: rgba(245.0, 241.0, 232.0, 0.91 * valve))
+    if release < 0.24 {
+        let p = release / 0.24
+        let front = evaQuart(p)
+        let streaks = DashPath()
+        for i in 0..<9 {
+            let n = toDouble(i)
+            let a = n * 2.0 * DASH_PI / 9.0 + 0.14 * dSin(n * 4.3)
+            let x = dCos(a)
+            let y = dSin(a) * 0.79
+            let start = 10.0 + (36.0 + 5.0 * toDouble(i % 3)) * front
+            let length = (18.0 + 6.0 * toDouble((i * 2) % 5)) * front
+            evaStreak(streaks, start * x, start * y, length * x, length * y, 1.8 - 0.6 * p)
+        }
+        let air = smoothstep(p / 0.09) * (1.0 - smoothstep(p)) * energy
+        c.fillPath(path: streaks, color: rgba(245.0, 241.0, 255.0, 0.60 * air))
     }
+    c.restore()
 }
 
-private func asukaX1Face(_ c: DashCanvas, _ body: AsukaSpritePose, _ phase: Double, _ energy: Double, _ g: AsukaStagePalette) {
-    let face = asukaX1FacePose(body, phase)
+private func asukaX1Face(_ c: DashCanvas, _ body: AsukaSpritePose, _ phase: Double, _ energy: Double,
+                         _ g: AsukaStagePalette, _ roarRelease: Double?) {
+    let face = asukaX1FacePose(body, phase, roarRelease != nil)
     let pose = face.head
     let release = phase - asukaX1ReleaseAt
-    asukaSpriteDraw(c, "eva_stage_x1_head", pose)
     if face.opening > 0.0 {
-        asukaX1Throat(c, pose, face.jaw)
+        asukaX1Throat(c, face, roarRelease)
     }
+    asukaSpriteDraw(c, "eva_stage_x1_head", pose)
     asukaSpriteDraw(c, "eva_stage_x1_jaw", face.jaw)
-    asukaX1Exhale(c, body, face, release)
+    if let air = roarRelease {
+        asukaX1MouthBurst(c, face, air, energy, g)
+    }
 
     let focus = smoothstep((phase - 0.50) / 1.51) * (1.0 - smoothstep((release - 0.04) / 0.77))
     let flash = smoothstep(release / 0.06) * (1.0 - smoothstep((release - 0.09) / 0.31))
@@ -1416,23 +1484,20 @@ private func asukaX1Face(_ c: DashCanvas, _ body: AsukaSpritePose, _ phase: Doub
         let x = lens.x * pose.w
         let y = lens.y * pose.h
         let center = asukaSpritePoint(pose, x, y)
-        asukaSpriteGlow(c, pose, x, y, lens.radius * pose.h * (1.12 + 0.72 * ignition), g.danger, light)
+        asukaSpriteGlow(c, pose, x, y, lens.radius * pose.h * (1.0 + 0.55 * ignition), rgba(255.0, 200.0, 83.0), 0.82 * light)
         let iris = DashPath()
-        let outer = asukaSpritePoint(pose, i == 0 ? 209.0 : 267.5, i == 0 ? 314.0 : 303.6)
-        iris.moveTo(outer.x, outer.y)
         if i == 0 {
-            asukaSpriteQuad(iris, pose, 222.0, 322.0, 226.0, 329.8)
-            asukaSpriteQuad(iris, pose, 215.0, 329.0, 209.0, 314.0)
+            asukaX1Quad(iris, asukaSpritePoint(pose, 213.2, 300.4), asukaSpritePoint(pose, 223.6, 306.6),
+                        asukaSpritePoint(pose, 229.2, 312.5), asukaSpritePoint(pose, 219.4, 309.5))
         } else {
-            asukaSpriteQuad(iris, pose, 268.2, 319.0, 257.6, 325.5)
-            asukaSpriteQuad(iris, pose, 260.6, 313.0, 267.5, 303.6)
+            asukaX1Quad(iris, asukaSpritePoint(pose, 261.0, 309.4), asukaSpritePoint(pose, 262.8, 302.5),
+                        asukaSpritePoint(pose, 267.7, 296.0), asukaSpritePoint(pose, 266.0, 304.5))
         }
-        iris.close()
         c.fillPath(path: iris, color: rgba(255.0, 242.0, 184.0, light))
-        let length = (i == 0 ? -1.0 : 0.68) * (11.0 + 48.0 * ignition)
+        let length = (i == 0 ? -1.0 : 0.71) * (4.0 + 25.0 * ignition)
         let tip = asukaSpritePoint(pose, x + length, y - length * 0.13)
         let flare = DashPath()
-        evaStreak(flare, center.x, center.y, tip.x - center.x, tip.y - center.y, (1.5 + 2.1 * ignition) * pose.unit)
+        evaStreak(flare, center.x, center.y, tip.x - center.x, tip.y - center.y, (0.55 + 0.95 * ignition) * pose.unit)
         c.fillPath(path: flare, color: rgba(255.0, 217.0, 126.0, light))
     }
 }
@@ -1440,6 +1505,258 @@ private func asukaX1Face(_ c: DashCanvas, _ body: AsukaSpritePose, _ phase: Doub
 private func asukaX1Pose(_ rect: DashRect, _ spin: Double) -> AsukaSpritePose {
     let base = asukaSpriteRoot(rect, 646.0, 900.0, 0.0)
     return asukaSpriteJoint(base, asukaGroundNear.sole.x, asukaGroundNear.sole.y, spin * 180.0 / DASH_PI)
+}
+
+private struct AsukaX1Pulse {
+    let delay: Double
+    let duration: Double
+    let quartWeight: Double
+    let quartSpan: Double
+    let reach: Double
+    let initialWidth: Double
+    let finalWidth: Double
+    let strength: Double
+}
+
+private let asukaX1Pulses = [
+    AsukaX1Pulse(delay: 0.00, duration: 0.96, quartWeight: 0.72, quartSpan: 0.92, reach: 1.22, initialWidth: 34.0, finalWidth: 108.0, strength: 1.0),
+    AsukaX1Pulse(delay: 0.12, duration: 0.98, quartWeight: 0.64, quartSpan: 1.00, reach: 1.20, initialWidth: 26.0, finalWidth: 84.0, strength: 0.78),
+    AsukaX1Pulse(delay: 0.26, duration: 1.02, quartWeight: 0.55, quartSpan: 1.00, reach: 1.18, initialWidth: 20.0, finalWidth: 64.0, strength: 0.57),
+    AsukaX1Pulse(delay: 0.42, duration: 1.03, quartWeight: 0.46, quartSpan: 1.00, reach: 1.16, initialWidth: 15.0, finalWidth: 46.0, strength: 0.40)
+]
+
+private let asukaX1WaveSamples = 48
+
+private struct AsukaX1Wave {
+    let index: Int
+    let origin: DashPoint
+    let progress: Double
+    let maxRadius: Double
+    let radius: Double
+    let width: Double
+    let crestRadius: Double
+    let seamRadius: Double
+    let pressure: Double
+    let amplitude: Double
+    let contour: [DashPoint]
+}
+
+private func asukaX1Camera(_ f: EVAFrame, _ mouth: DashPoint, _ release: Double, _ energy: Double) -> AsukaX1Projection? {
+    guard release < 0.42 else { return nil }
+    let center = DashPoint(x: f.screen.midX, y: f.screen.midY)
+    let dx = center.x - mouth.x
+    let dy = center.y - mouth.y
+    let distance = dMax(1.0, evaDistance(dx, dy))
+    let kick = smoothstep(release / 0.028) * (1.0 - smoothstep((release - 0.045) / 0.17))
+    let decay = 1.0 - smoothstep(release / 0.42)
+    let x = 0.88 * decay * dSin(release * 2.0 * DASH_PI * 13.0) + 0.43 * kick * dx / distance
+    let y = 0.61 * decay * dSin(release * 2.0 * DASH_PI * 17.0) + 0.43 * kick * dy / distance
+    let strength = mPx(f.ctx.metrics, 6.5) * dMin(1.0, energy) / dMax(1.0, evaDistance(x, y))
+    let slam = smoothstep(release / 0.025) * (1.0 - smoothstep((release - 0.035) / 0.185))
+    let at = DashPoint(x: center.x + strength * x, y: center.y + strength * y)
+    return AsukaX1Projection(origin: center, at: at, scale: 1.0 + 0.018 * slam)
+}
+
+private func asukaX1Wave(_ f: EVAFrame, _ body: AsukaSpritePose, _ mouth: DashPoint, _ release: Double, _ index: Int, _ energy: Double) -> AsukaX1Wave? {
+    let pulse = asukaX1Pulses[index]
+    let p = (release - pulse.delay) / pulse.duration
+    guard p > 0.0 && p < 1.0 else { return nil }
+    let fade = smoothstep(p / 0.045) * (1.0 - smoothstep((p - 0.60) / 0.40))
+    let amplitude = pulse.strength * fade * energy
+    guard amplitude > 0.008 else { return nil }
+
+    // Sample the jaws at launch. Each ring keeps its own center as the face recoils.
+    var origin = asukaX1MouthCenter(asukaX1FacePose(body, asukaX1ReleaseAt + pulse.delay))
+    if let launch = asukaX1Camera(f, mouth, pulse.delay, energy) {
+        origin = DashPoint(x: launch.at.x + (origin.x - launch.origin.x) * launch.scale,
+                           y: launch.at.y + (origin.y - launch.origin.y) * launch.scale)
+    }
+    let farX = dMax(origin.x - f.screen.minX, f.screen.maxX - origin.x)
+    let farY = dMax(origin.y - f.screen.minY, f.screen.maxY - origin.y)
+    let maxRadius = evaDistance(farX, farY)
+    let travel = pulse.quartWeight * evaQuart(p * pulse.quartSpan) + (1.0 - pulse.quartWeight) * p
+    let width = mPx(f.ctx.metrics, dLerp(pulse.initialWidth, pulse.finalWidth, p))
+    let aspectX = dLerp(1.04, 1.0, travel)
+    let aspectY = dLerp(0.94, 1.0, travel)
+    let wobble = 1.7 * p + 1.13 * toDouble(index)
+    var contour: [DashPoint] = []
+    for i in 0..<asukaX1WaveSamples {
+        let a = 2.0 * DASH_PI * toDouble(i) / toDouble(asukaX1WaveSamples)
+        let ripple = 1.0 + 0.011 * dSin(5.0 * a + wobble) + 0.007 * dCos(8.0 * a - wobble * 1.3)
+        contour.append(DashPoint(x: dCos(a) * ripple * aspectX, y: dSin(a) * ripple * aspectY))
+    }
+    let radius = maxRadius * pulse.reach * travel
+    return AsukaX1Wave(index: index, origin: origin, progress: p, maxRadius: maxRadius, radius: radius, width: width,
+                       crestRadius: radius + width * 0.33, seamRadius: radius - width * 0.24,
+                       pressure: fade * energy, amplitude: amplitude, contour: contour)
+}
+
+private func asukaX1WavePath(_ wave: AsukaX1Wave, _ radius: Double, _ first: Int = 0, _ samples: Int = asukaX1WaveSamples) -> DashPath {
+    let path = DashPath()
+    let r = dMax(0.0, radius)
+    for i in 0..<samples {
+        let v = wave.contour[(first + i) % asukaX1WaveSamples]
+        let x = wave.origin.x + r * v.x
+        let y = wave.origin.y + r * v.y
+        if i == 0 {
+            path.moveTo(x, y)
+        } else {
+            path.lineTo(x, y)
+        }
+    }
+    if samples == asukaX1WaveSamples {
+        path.close()
+    }
+    return path
+}
+
+// Once all four glass corners lie inside the inner contour the annulus is offscreen.
+private func asukaX1BandOnGlass(_ wave: AsukaX1Wave, _ glass: DashRect, _ inner: Double) -> Bool {
+    var prev = wave.contour[asukaX1WaveSamples - 1]
+    for v in wave.contour {
+        let nx = v.y - prev.y
+        let ny = prev.x - v.x
+        let x = nx >= 0.0 ? glass.maxX : glass.minX
+        let y = ny >= 0.0 ? glass.maxY : glass.minY
+        if (x - wave.origin.x) * nx + (y - wave.origin.y) * ny >= inner * (prev.x * nx + prev.y * ny) {
+            return true
+        }
+        prev = v
+    }
+    return false
+}
+
+private func asukaX1Refract(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ wave: AsukaX1Wave,
+                            _ camera: AsukaX1Projection?, _ inner: Double, _ outer: Double, _ shift: Double, _ scaleLimit: Double) {
+    let m = f.ctx.metrics
+    // A fixed pixel shift lets the front cross small lettering at the far edge of the glass.
+    let bandMid = dMax((inner + outer) * 0.5, mPx(m, 92.0))
+    let delta = dClamp(mPx(m, shift) * wave.pressure / bandMid, -scaleLimit, scaleLimit)
+    guard outer > 0.0 && dAbs(delta) > 0.001 && asukaX1BandOnGlass(wave, f.screen, inner) else { return }
+    let ring = asukaX1WavePath(wave, outer)
+    ring.addPath(asukaX1WavePath(wave, inner))
+    let lens = AsukaX1Projection(origin: wave.origin, at: wave.origin, scale: 1.0 + delta)
+    c.save()
+    c.clipPath(path: ring, evenOdd: true)
+    c.fillRect(rect: f.screen, color: evaBlack)
+    evaScene(c, f, g, 1.0, camera: camera, refraction: lens)
+    c.restore()
+}
+
+private func asukaX1Blast(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ wave: AsukaX1Wave, _ release: Double) {
+    if release < 0.18 {
+        let flash = smoothstep(release / 0.018) * (1.0 - smoothstep((release - 0.025) / 0.155))
+        c.drawRadialGradient(cx: wave.origin.x, cy: wave.origin.y, radius: wave.maxRadius * 1.08,
+                             colors: [rgba(252.0, 249.0, 255.0, 0.45 * flash), rgba(231.0, 226.0, 255.0, 0.23 * flash),
+                                      withAlpha(g.primary, 0.13 * flash), withAlpha(g.primary, 0.04 * flash)],
+                             locations: [0.0, 0.24, 0.70, 1.0])
+    }
+    guard wave.progress < 0.72 else { return }
+    let needles = DashPath()
+    for i in 0..<18 {
+        let v = wave.contour[(i * asukaX1WaveSamples / 18 + i % 2) % asukaX1WaveSamples]
+        let tip = wave.radius * (0.96 + 0.035 * toDouble(i % 4))
+        let length = tip * (0.20 + 0.055 * toDouble((i * 3) % 5))
+        evaStreak(needles, wave.origin.x + (tip - length) * v.x, wave.origin.y + (tip - length) * v.y,
+                  length * v.x, length * v.y, mLine(f.ctx.metrics, 1.05 + 0.32 * toDouble(i % 3)))
+    }
+    let air = wave.amplitude * (1.0 - smoothstep((wave.progress - 0.32) / 0.40))
+    c.fillPath(path: needles, color: rgba(240.0, 239.0, 255.0, 0.53 * air))
+}
+
+private func asukaX1BezelSlam(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ wave: AsukaX1Wave) {
+    let peak = wave.index == 0 ? 0.53 : 0.64
+    let beat = 1.0 - smoothstep(dAbs(wave.progress - peak) / (wave.progress < peak ? 0.10 : 0.17))
+    let alpha = dMin(0.24, 0.24 * wave.amplitude * beat)
+    guard alpha > 0.003 else { return }
+    let ink = mixColor(g.primary, g.coreWhite, wave.index == 0 ? 0.72 : 0.42)
+    let strip = mPx(f.ctx.metrics, 2.8)
+    for i in 0..<7 {
+        let n = toDouble(i)
+        let inset = (n + 0.5) * strip
+        let rim = evaFramePath(f.stage.workRect.insetBy(dx: inset, dy: inset))
+        c.strokePath(path: rim, color: withAlpha(ink, alpha * (1.0 - smoothstep(n / 7.0))), lineWidth: strip)
+    }
+}
+
+private func asukaX1Wavefront(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ wave: AsukaX1Wave) {
+    let m = f.ctx.metrics
+    let a = wave.amplitude
+    let r = wave.crestRadius
+    let crest = asukaX1WavePath(wave, r)
+    let seam = asukaX1WavePath(wave, wave.seamRadius)
+    c.strokePath(path: seam, color: rgba(223.0, 224.0, 246.0, 0.15 * a), lineWidth: wave.width * 0.52)
+    if wave.index == 0 {
+        c.strokePath(path: seam, color: rgba(240.0, 238.0, 255.0, 0.08 * a), lineWidth: wave.width * 0.18)
+        c.strokePath(path: seam, color: rgba(240.0, 238.0, 255.0, 0.11 * a), lineWidth: mLine(m, 2.6))
+    }
+    c.strokePath(path: asukaX1WavePath(wave, r - mPx(m, 5.0)), color: withAlpha(g.primary, 0.42 * a), lineWidth: mLine(m, 2.2))
+    c.strokePath(path: asukaX1WavePath(wave, r + mPx(m, 4.0)), color: withAlpha(g.secondary, 0.32 * a), lineWidth: mLine(m, 1.55))
+    c.strokePath(path: crest, color: rgba(248.0, 245.0, 255.0, 0.78 * a), lineWidth: mLine(m, 2.8 - 0.95 * wave.progress))
+    for i in 0..<7 {
+        let start = (i * 7 + wave.index * 3) % asukaX1WaveSamples
+        let v = wave.contour[start]
+        let forward = dClamp((v.y - v.x) * 0.70, 0.0, 1.0)
+        let radius = r - wave.width * (0.20 + 0.12 * toDouble(i % 3))
+        let slip = asukaX1WavePath(wave, radius, start, 3 + i % 3)
+        c.strokePath(path: slip, color: rgba(236.0, 237.0, 255.0, (0.22 + 0.30 * forward) * a), lineWidth: mLine(m, 1.9))
+    }
+    if wave.index < 2 && wave.progress >= 0.42 && wave.progress < 0.95 {
+        asukaX1BezelSlam(c, f, g, wave)
+    }
+}
+
+private func asukaX1ClipOutMap(_ c: DashCanvas, _ f: EVAFrame) {
+    // The navigation widget clips its sliding tile to this physical rectangle.
+    let glass = evaFramePath(f.screen)
+    glass.addRect(evaNavViewportSlot(f).rect)
+    c.clipPath(path: glass, evenOdd: true)
+}
+
+private func asukaX1RoarScene(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ release: Double) {
+    let portrait = evaPortraitRect(f, g, 1.0)
+    if portrait.height <= 0.0 {
+        evaScene(c, f, g, 1.0)
+        return
+    }
+    let energy = 0.40 + 0.65 * evaEnergy(f)
+    let body = asukaX1Pose(portrait, 0.0)
+    let mouth = asukaX1MouthCenter(asukaX1FacePose(body, asukaX1ReleaseAt))
+    let camera = asukaX1Camera(f, mouth, release, energy)
+    if camera != nil {
+        c.fillRect(rect: f.screen, color: evaBlack)
+    }
+    evaScene(c, f, g, 1.0, camera: camera)
+    var waves: [AsukaX1Wave] = []
+    for i in 0..<asukaX1Pulses.count {
+        if let wave = asukaX1Wave(f, body, mouth, release, i, energy) {
+            waves.append(wave)
+        }
+    }
+    guard waves.count > 0 else { return }
+    c.save()
+    c.clipRect(rect: f.screen)
+    if f.mapMix > 0.015 {
+        asukaX1ClipOutMap(c, f)
+    }
+    for wave in waves {
+        let outer = wave.crestRadius
+        let inner = outer - wave.width
+        if wave.index == 0 {
+            asukaX1Refract(c, f, g, wave, camera, wave.seamRadius, outer, 9.5, 0.085)
+            asukaX1Refract(c, f, g, wave, camera, inner, wave.seamRadius, -4.5, 0.042)
+        } else if wave.index == 1 {
+            let surge = smoothstep((release - 0.14) / 0.035)
+            asukaX1Refract(c, f, g, wave, camera, inner, outer, 6.8 * surge, 0.062)
+        }
+    }
+    for wave in waves {
+        if wave.index == 0 {
+            asukaX1Blast(c, f, g, wave, release)
+        }
+        asukaX1Wavefront(c, f, g, wave)
+    }
+    c.restore()
 }
 
 private func evaMech(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double) {
@@ -1472,7 +1789,7 @@ private func evaMech(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ r
         asukaGroundTreadLip(c, pose, asukaGroundFar, elapsed, pressure)
         asukaGroundTreadLip(c, pose, asukaGroundNear, elapsed, pressure)
         let phase = dRem(elapsed, asukaX1BreathPeriod)
-        asukaX1Face(c, pose, phase, energy, g)
+        asukaX1Face(c, pose, phase, energy, g, f.ground?.roarRelease)
         evaWeaponLight(c, pose, false, pulse)
         return
     }
