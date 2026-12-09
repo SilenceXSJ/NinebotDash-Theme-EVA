@@ -1049,7 +1049,7 @@ private func asukaGroundDust(_ c: DashCanvas, _ age: Double, _ strength: Double)
 }
 
 private func asukaGroundAtBoot(_ c: DashCanvas, _ f: EVAFrame, _ pose: AsukaSpritePose,
-                               _ site: AsukaGroundSite, _ settled: AsukaGroundPaths?, _ elapsed: Double, _ pressure: Double) {
+                               _ site: AsukaGroundSite, _ fissures: AsukaGroundPaths?, _ elapsed: Double) {
     let t = elapsed - site.delay
     let contact = asukaSpritePoint(pose, site.sole.x, site.sole.y)
     let x = contact.x
@@ -1069,8 +1069,7 @@ private func asukaGroundAtBoot(_ c: DashCanvas, _ f: EVAFrame, _ pose: AsukaSpri
                          colors: [withAlpha(shadow, 0.84), withAlpha(shadow, 0.62), withAlpha(shadow, 0.0)], locations: [0.0, 0.57, 1.0])
     c.restore()
     let age = t - 0.10
-    if age > 0.0 {
-        let paths = settled ?? asukaGroundDamage(site, age, pressure)
+    if let paths = fissures {
         let strength = 0.32 + 0.66 * site.scale
         asukaGroundDust(c, age, strength)
         c.fillPath(path: paths.hollow, color: rgba(30.0, 23.0, 38.0, 0.90 * strength))
@@ -1159,32 +1158,27 @@ private func asukaGroundBridge(_ pose: AsukaSpritePose, _ elapsed: Double, _ pre
 
 private let asukaGroundArtboard = asukaSpriteRoot(DashRect(x: 0.0, y: 0.0, width: 646.0, height: 900.0), 646.0, 900.0, 0.0)
 
-private struct AsukaRestingGround {
-    let near: AsukaGroundPaths
-    let far: AsukaGroundPaths
-    let bridge: AsukaGroundBridge
-}
-
 private struct EVAGroundFrame {
     let elapsed: Double
     let pressure: Double
-    let resting: AsukaRestingGround?
+    let near: AsukaGroundPaths?
+    let far: AsukaGroundPaths?
+    let bridge: AsukaGroundBridge
     let roarRelease: Double?
 }
 
 private func evaGroundFrame(_ elapsed: Double, _ pressure: Double, _ steady: Bool) -> EVAGroundFrame {
-    var resting: AsukaRestingGround? = nil
-    if elapsed >= asukaGroundSettledAge + 0.10 + asukaGroundFar.delay {
-        let quantized = toDouble(roundInt(pressure * 512.0)) / 512.0
-        resting = AsukaRestingGround(
-            near: asukaGroundDamage(asukaGroundNear, asukaGroundSettledAge, quantized),
-            far: asukaGroundDamage(asukaGroundFar, asukaGroundSettledAge, quantized),
-            bridge: asukaGroundBridge(asukaGroundArtboard, asukaGroundSettledAge, quantized)
-        )
-    }
+    // All twelve shards and the roar's refraction bands sample the same instant of impact.
+    let quantized = toDouble(roundInt(pressure * 512.0)) / 512.0
+    let settled = elapsed >= asukaGroundSettledAge + 0.10 + asukaGroundFar.delay
+    let nearAge = elapsed - asukaGroundNear.delay - 0.10
+    let farAge = elapsed - asukaGroundFar.delay - 0.10
+    let near: AsukaGroundPaths? = nearAge > 0.0 ? asukaGroundDamage(asukaGroundNear, settled ? asukaGroundSettledAge : nearAge, quantized) : nil
+    let far: AsukaGroundPaths? = farAge > 0.0 ? asukaGroundDamage(asukaGroundFar, settled ? asukaGroundSettledAge : farAge, quantized) : nil
+    let bridge = asukaGroundBridge(asukaGroundArtboard, settled ? asukaGroundSettledAge : elapsed, quantized)
     let release = dRem(elapsed, asukaX1BreathPeriod) - asukaX1ReleaseAt
     let roarRelease: Double? = steady && release >= 0.0 && release < 1.45 ? release : nil
-    return EVAGroundFrame(elapsed: elapsed, pressure: pressure, resting: resting, roarRelease: roarRelease)
+    return EVAGroundFrame(elapsed: elapsed, pressure: pressure, near: near, far: far, bridge: bridge, roarRelease: roarRelease)
 }
 
 private func asukaGroundFloor(_ c: DashCanvas, _ f: EVAFrame, _ pose: AsukaSpritePose) {
@@ -1219,17 +1213,17 @@ private func asukaGroundFloor(_ c: DashCanvas, _ f: EVAFrame, _ pose: AsukaSprit
     c.restore()
 }
 
-private func asukaGroundJoin(_ c: DashCanvas, _ pose: AsukaSpritePose, _ elapsed: Double, _ pressure: Double, _ settled: AsukaGroundBridge?) {
+private func asukaGroundJoin(_ c: DashCanvas, _ pose: AsukaSpritePose, _ ground: EVAGroundFrame) {
     c.save()
     let paths: AsukaGroundBridge
     if pose.degrees == 0.0 {
         let origin = asukaSpritePoint(pose, 0.0, 0.0)
         c.translate(dx: origin.x, dy: origin.y)
         c.scale(sx: pose.unit, sy: pose.unit * pose.stretch)
-        paths = settled ?? asukaGroundBridge(asukaGroundArtboard, elapsed, pressure)
+        paths = ground.bridge
     } else {
         // The outgoing X2 shards rotate the two contacts with their piece of the floor.
-        paths = asukaGroundBridge(pose, elapsed, pressure)
+        paths = asukaGroundBridge(pose, ground.elapsed, toDouble(roundInt(ground.pressure * 512.0)) / 512.0)
     }
     c.fillPath(path: paths.shelf, color: rgba(100.0, 82.0, 113.0, 0.28))
     c.fillPath(path: paths.cut, color: rgba(21.0, 14.0, 30.0))
@@ -1241,12 +1235,10 @@ private func asukaGroundJoin(_ c: DashCanvas, _ pose: AsukaSpritePose, _ elapsed
 private func evaGroundCracks(_ c: DashCanvas, _ f: EVAFrame, _ pose: AsukaSpritePose) {
     guard let ground = f.ground else { return }
     let elapsed = ground.elapsed
-    let pressure = toDouble(roundInt(ground.pressure * 512.0)) / 512.0
-    let settled = ground.resting
     asukaGroundFloor(c, f, pose)
-    asukaGroundJoin(c, pose, elapsed, pressure, settled?.bridge)
-    asukaGroundAtBoot(c, f, pose, asukaGroundFar, settled?.far, elapsed, pressure)
-    asukaGroundAtBoot(c, f, pose, asukaGroundNear, settled?.near, elapsed, pressure)
+    asukaGroundJoin(c, pose, ground)
+    asukaGroundAtBoot(c, f, pose, asukaGroundFar, ground.far, elapsed)
+    asukaGroundAtBoot(c, f, pose, asukaGroundNear, ground.near, elapsed)
 }
 
 private func asukaGroundTreadLip(_ c: DashCanvas, _ pose: AsukaSpritePose, _ site: AsukaGroundSite, _ elapsed: Double, _ pressure: Double) {
@@ -3622,29 +3614,44 @@ private func evaCombatGlitch(_ c: DashCanvas, _ s: EVAShift) {
     let settled = DashPath()
     var hasSettled = false
     evaScene(c, f, s.old, s.hud)
-    for i in 0..<8 {
-        let bp = evaQuart((s.p - toDouble((i * 3) % 7) * 0.045) / 0.50)
-        let fromLeft = i % 2 == 0
-        let box = DashRect(x: fromLeft ? 0.0 : w * (1.0 - bp), y: h * toDouble(i), width: w * bp, height: h + 0.5)
-        if bp >= 1.0 {
-            settled.addRect(box)
-            hasSettled = true
-        } else if bp > 0.005 {
+    let edges = DashPath()
+    for side in 0..<2 {
+        let fromLeft = side == 0
+        let moving = DashPath()
+        var widthSum = 0.0
+        var driftSum = 0.0
+        for row in 0..<4 {
+            let i = row * 2 + side
+            let bp = evaQuart((s.p - toDouble((i * 3) % 7) * 0.045) / 0.50)
+            let box = DashRect(x: fromLeft ? 0.0 : w * (1.0 - bp), y: h * toDouble(i), width: w * bp, height: h + 0.5)
+            if bp >= 1.0 {
+                settled.addRect(box)
+                hasSettled = true
+            } else if bp > 0.005 {
+                moving.addRect(box)
+                widthSum += bp
+                driftSum += bp * (1.0 - bp)
+                let edge = fromLeft ? box.maxX : box.minX
+                edges.moveTo(edge, box.y)
+                edges.lineTo(edge, box.maxY)
+            }
+        }
+        // The eight bands open on their own clocks. Sample each moving side once.
+        if widthSum > 0.0 {
+            let shift = mWx(m, 28.0 * driftSum / widthSum) * (fromLeft ? -1.0 : 1.0)
             c.save()
-            c.clipRect(rect: box)
-            let shift = mWx(m, 28.0 * (1.0 - bp)) * (fromLeft ? -1.0 : 1.0)
+            c.clipPath(path: moving)
             evaScene(c, f, s.new, s.hud, 1.0, shift)
             c.restore()
-            let edge = fromLeft ? box.maxX : box.x
-            c.drawLine(x1: edge, y1: box.y, x2: edge, y2: box.maxY, color: s.new.coreWhite, width: mLine(m, 4.0))
         }
     }
     if hasSettled {
         c.save()
-        c.clipPath(path: settled, evenOdd: false)
+        c.clipPath(path: settled)
         evaScene(c, f, s.new, s.hud)
         c.restore()
     }
+    c.strokePath(path: edges, color: s.new.coreWhite, lineWidth: mLine(m, 4.0), cap: DashLineCap.round)
     let fade = dClamp((1.0 - s.p) / 0.35, 0.0, 1.0)
     let flash = fade * (0.76 + 0.24 * dSin(f.ctx.now * 28.0))
     for i in 0..<2 {
@@ -3747,37 +3754,56 @@ private func evaShards(_ c: DashCanvas, _ s: EVAShift, _ explode: Double, _ dx: 
     let m = f.ctx.metrics
     let radius = evaDistance(f.screen.width, f.screen.height)
     let fade = dClamp((0.86 - s.p) / 0.41, 0.0, 1.0)
-    for i in 0..<12 {
-        let a = toDouble(i) * DASH_PI / 6.0 - 0.20
-        let mid = a + DASH_PI / 12.0
-        let spin = explode * (i % 2 == 0 ? 1.0 : -1.0) * (0.28 + 0.10 * toDouble(i % 4))
-        let dist = explode * mPx(m, 360.0 + 140.0 * toDouble(i % 3))
-        let ox = dx + dist * dCos(mid)
-        let oy = dy + dist * dSin(mid)
-        let x = f.screen.midX + ox
-        let y = f.screen.midY + oy
-        let bx = x + radius * dCos(a + spin)
-        let by = y + radius * dSin(a + spin)
-        let ex = x + radius * dCos(a + DASH_PI / 6.0 + spin)
-        let ey = y + radius * dSin(a + DASH_PI / 6.0 + spin)
-        if dMax(x, dMax(bx, ex)) < 0.0 || dMin(x, dMin(bx, ex)) > f.screen.width || dMax(y, dMax(by, ey)) < 0.0 || dMin(y, dMin(by, ey)) > f.screen.height {
-            continue
+    // Three adjacent fragments share a sample of the outgoing cockpit. Their individual
+    // trajectories and rims stay independent, with at most four full scene draws per frame.
+    let rims = [DashPath(), DashPath()]
+    for group in 0..<4 {
+        let mask = DashPath()
+        var visible = false
+        var sampleX = 0.0
+        var sampleY = 0.0
+        var sampleSpin = 0.0
+        for part in 0..<3 {
+            let i = group * 3 + part
+            let a = toDouble(i) * DASH_PI / 6.0 - 0.20
+            let mid = a + DASH_PI / 12.0
+            let spin = explode * (i % 2 == 0 ? 1.0 : -1.0) * (0.28 + 0.10 * toDouble(i % 4))
+            let dist = explode * mPx(m, 360.0 + 140.0 * toDouble(i % 3))
+            let ox = dx + dist * dCos(mid)
+            let oy = dy + dist * dSin(mid)
+            if part == 1 {
+                let anchorR = radius * 0.22
+                sampleX = ox + anchorR * (dCos(mid + spin) - dCos(mid))
+                sampleY = oy + anchorR * (dSin(mid + spin) - dSin(mid))
+                sampleSpin = spin
+            }
+            let x = f.screen.midX + ox
+            let y = f.screen.midY + oy
+            let bx = x + radius * dCos(a + spin)
+            let by = y + radius * dSin(a + spin)
+            let ex = x + radius * dCos(a + DASH_PI / 6.0 + spin)
+            let ey = y + radius * dSin(a + DASH_PI / 6.0 + spin)
+            if dMax(x, dMax(bx, ex)) < 0.0 || dMin(x, dMin(bx, ex)) > f.screen.width || dMax(y, dMax(by, ey)) < 0.0 || dMin(y, dMin(by, ey)) > f.screen.height {
+                continue
+            }
+            let shard = DashPath()
+            shard.moveTo(x, y)
+            shard.lineTo(bx, by)
+            shard.lineTo(ex, ey)
+            shard.close()
+            mask.addPath(shard)
+            rims[i % 2].addPath(shard)
+            visible = true
         }
-        let shard = DashPath()
-        shard.moveTo(x, y)
-        shard.lineTo(bx, by)
-        shard.lineTo(ex, ey)
-        shard.close()
-        // Move the old scene's sample point with the fragment as its three vertices spin.
-        let anchorR = radius * 0.22
-        let sampleX = ox + anchorR * (dCos(mid + spin) - dCos(mid))
-        let sampleY = oy + anchorR * (dSin(mid + spin) - dSin(mid))
-        c.save()
-        c.clipPath(path: shard)
-        evaScene(c, f, s.old, s.hud, 1.0, sampleX, sampleY, spin)
-        c.restore()
-        c.strokePath(path: shard, color: withAlpha(i % 2 == 0 ? s.new.secondary : s.new.primary, 0.90 * fade), lineWidth: mLine(m, 2.2))
+        if visible {
+            c.save()
+            c.clipPath(path: mask)
+            evaScene(c, f, s.old, s.hud, 1.0, sampleX, sampleY, sampleSpin)
+            c.restore()
+        }
     }
+    c.strokePath(path: rims[0], color: withAlpha(s.new.secondary, 0.90 * fade), lineWidth: mLine(m, 2.2))
+    c.strokePath(path: rims[1], color: withAlpha(s.new.primary, 0.90 * fade), lineWidth: mLine(m, 2.2))
 }
 
 // Fixed Mincho outlines give the status plates the same metrics on both platforms.
