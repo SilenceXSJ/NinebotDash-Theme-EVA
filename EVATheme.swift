@@ -261,8 +261,10 @@ private func evaLayout(_ ctx: DashThemeContext, _ ground: EVAGroundFrame?) -> EV
 public func drawEVATheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX: ReactiveThemeState, s: TelemetrySnapshot) {
     let wasX1 = reactiveFX.activeThemeKey == "eva" && resolveAsukaStage(reactiveFX.activeGearLabel).kind == AsukaStage.X1
     let lastStamp = reactiveFX.lastStamp
-    let previousPhase = reactiveFX.gearShiftProgress
-    let previousPressure = reactiveFX.gearShiftPulse
+    // Keep the X1 clock and peak ground pressure in two writable per-renderer channels.
+    // Read them before beginReactiveThemeFrame advances the host's animation state.
+    let previousPhase = reactiveFX.ambientPhase
+    let previousPressure = reactiveFX.warpSurge
     let ctx = beginReactiveThemeFrame(themeKey: "eva", canvas: canvas, state: reactiveFX, powerFX: powerFX, s: s)
     let previous = resolveAsukaStage(ctx.fx.previousGearLabel)
     let active = strLen(ctx.fx.activeGearLabel) > 0 ? ctx.fx.activeGearLabel : ctx.effectiveGear.label
@@ -291,13 +293,11 @@ public func drawEVATheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX: 
                 pressure = ctx.fx.didSnap ? load : reactiveExpEase(pressure, load, ctx.fx.dt, 0.22)
             }
         }
-        // Schema v1 exposes two per-renderer gear animation channels. EVA's own phase
-        // and impact amplitude use those channels. The HUD transition uses elapsed seconds.
-        reactiveFX.gearShiftProgress = (age + entranceDelay) / timeline
-        reactiveFX.gearShiftPulse = pressure
+        reactiveFX.ambientPhase = (age + entranceDelay) / timeline
+        reactiveFX.warpSurge = pressure
         ground = evaGroundFrame(dMax(0.0, age), pressure, !changing)
     } else {
-        reactiveFX.gearShiftProgress = 0.0
+        reactiveFX.ambientPhase = 0.0
     }
     let frame = evaLayout(ctx, ground)
     if changing {
@@ -431,19 +431,19 @@ private func evaPortraitRect(_ f: EVAFrame, _ g: AsukaStagePalette, _ zoom: Doub
 private func evaPortrait(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double) {
     guard rect.height > 0.0 else { return }
     let m = f.ctx.metrics
-    let t = f.ctx.now
+    let nitro = f.ctx.fx.nitroMix
     c.save()
     c.clipRect(rect: DashRect(x: f.stage.workRect.x, y: f.stage.workRect.y, width: f.stage.workRect.width, height: f.deck.height))
     c.drawRadialGlow(cx: rect.midX, cy: rect.maxY - rect.height * 0.56, radius: rect.height * (g.kind == AsukaStage.X1 ? 0.38 : 0.52),
                      innerColor: withAlpha(g.primary, 0.24), outerColor: withAlpha(g.primary, 0.0))
     if g.kind == AsukaStage.A || g.kind == AsukaStage.E {
-        evaRei(c, f, g, rect, spin)
+        evaRei(c, f, g, rect, spin, nitro)
     } else if g.kind == AsukaStage.S {
-        evaShinji(c, f, g, rect, spin)
+        evaShinji(c, f, g, rect, spin, nitro)
     } else if g.kind == AsukaStage.X1 || g.kind == AsukaStage.X2 {
-        evaMech(c, f, g, rect, spin)
+        evaMech(c, f, g, rect, spin, nitro)
     } else {
-        evaDrawPilot(c, rect, t)
+        evaDrawPilot(c, rect, f.ctx.now, nitro)
     }
     if g.kind == AsukaStage.X1 {
         c.restore()
@@ -559,7 +559,7 @@ private func asukaReiBubbles(_ c: DashCanvas, _ p: AsukaSpritePose, _ t: Double,
     }
 }
 
-private func evaRei(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double) {
+private func evaRei(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ nitro: Double) {
     let base = asukaSpriteRoot(rect, 438.0, 740.0, spin)
     let t = f.ctx.now
     let wave = t * 2.0 * DASH_PI / 6.9
@@ -574,20 +574,22 @@ private func evaRei(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ re
     c.clearShadow()
     asukaSpriteDraw(c, "eva_stage_ae_instruments", base)
     let regen = eco ? smoothstep((f.ctx.fx.loadRegenFrac - 0.05) / 0.80) : 0.0
-    if regen > 0.0 {
-        asukaSpriteDraw(c, "eva_stage_ae_instruments", base, 0.36 * regen, true)
+    let instrumentLight = dLerp(0.36 * regen, 0.76, nitro)
+    if instrumentLight > 0.0 {
+        asukaSpriteDraw(c, "eva_stage_ae_instruments", base, instrumentLight, true)
     }
     asukaSpriteDraw(c, "eva_stage_ae_back_hair", back)
     asukaSpriteDraw(c, "eva_stage_ae_face", base)
     asukaReiEyes(c, f, base)
     asukaSpriteDraw(c, "eva_stage_ae_fringe", front)
     let light = 0.25 + 0.13 * dSin(t * 1.16)
-    asukaSpriteGlow(c, front, 151.0, 70.0, 19.0, g.primary, light)
-    asukaSpriteGlow(c, front, 306.0, 57.0, 19.0, g.primary, light)
-    asukaSpriteGlow(c, base, 209.0, 472.0, 23.0, g.primary, light + 0.24 * regen)
+    let clipLight = dLerp(light, 0.92, nitro)
+    asukaSpriteGlow(c, front, 151.0, 70.0, 19.0 + 17.0 * nitro, g.primary, clipLight)
+    asukaSpriteGlow(c, front, 306.0, 57.0, 19.0 + 17.0 * nitro, g.primary, clipLight)
+    asukaSpriteGlow(c, base, 209.0, 472.0, 23.0 + 35.0 * nitro, g.primary, dLerp(light + 0.24 * regen, 0.94, nitro))
 }
 
-private func evaShinji(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double) {
+private func evaShinji(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ nitro: Double) {
     let base = asukaSpriteRoot(rect, 550.0, 880.0, spin)
     let phase = dRem(f.ctx.now, 3.8) * 2.0 * DASH_PI / 3.8
     let load = f.ctx.fx.loadOutFrac
@@ -601,13 +603,16 @@ private func evaShinji(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _
     asukaSpriteDraw(c, "eva_stage_s_hips", base)
     asukaSpriteDraw(c, "eva_stage_s_left_arm", left)
     asukaSpriteDraw(c, "eva_stage_s_torso", torso)
+    if nitro > 0.0 {
+        asukaSpriteDraw(c, "eva_stage_s_torso", torso, 0.20 * nitro, true)
+    }
 
     // The jaw overlaps the exposed neck at (277, 249). The collar and shoulder
     // shells remain on the compressed torso and cover the rotating arm roots.
     let head = asukaSpriteJoint(torso, 277.0, 249.0, dLerp(-1.55, 2.05, effort), 1.0 + 0.019 * effort,
                                 1.0, 4.5 * effort, 4.0 * effort)
     asukaSpriteDraw(c, "eva_stage_s_head", head)
-    let sync = smoothstep((load - 0.55) / 0.45)
+    let sync = dLerp(smoothstep((load - 0.55) / 0.45), 1.0, nitro)
     if sync > 0.0 {
         let near = asukaSpritePoint(head, 288.2, 187.7)
         let far = asukaSpritePoint(head, 386.4, 194.2)
@@ -620,8 +625,8 @@ private func evaShinji(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _
     let hair = asukaSpriteJoint(head, 335.0, 98.0, lag + wind)
     asukaSpriteDraw(c, "eva_stage_s_hair", hair)
     let pulse = (0.14 + 0.14 * brace) * (0.48 + 0.52 * load)
-    asukaSpriteGlow(c, torso, 345.0, 567.0, 36.0, g.primary, pulse)
-    asukaSpriteGlow(c, torso, 345.0, 564.0, 19.0, g.secondary, pulse + 0.22 * sync)
+    asukaSpriteGlow(c, torso, 345.0, 567.0, 36.0 + 33.0 * nitro, g.primary, dLerp(pulse, 0.91, nitro))
+    asukaSpriteGlow(c, torso, 345.0, 564.0, 19.0 + 6.0 * nitro, g.secondary, dLerp(pulse + 0.22 * sync, 0.94, nitro))
     asukaSpriteGlow(c, hair, 261.0, 106.0, 17.0, g.primary, pulse + 0.30 * sync)
     asukaSpriteGlow(c, hair, 451.0, 117.0, 17.0, g.secondary, pulse + 0.26 * sync)
 }
@@ -1462,7 +1467,7 @@ private func asukaX1MouthBurst(_ c: DashCanvas, _ face: AsukaX1FacePose, _ relea
 }
 
 private func asukaX1Face(_ c: DashCanvas, _ body: AsukaSpritePose, _ phase: Double, _ energy: Double,
-                         _ g: AsukaStagePalette, _ roarRelease: Double?) {
+                         _ g: AsukaStagePalette, _ roarRelease: Double?, _ nitro: Double) {
     let face = asukaX1FacePose(body, phase, roarRelease != nil)
     let pose = face.head
     let release = phase - asukaX1ReleaseAt
@@ -1477,14 +1482,14 @@ private func asukaX1Face(_ c: DashCanvas, _ body: AsukaSpritePose, _ phase: Doub
 
     let focus = smoothstep((phase - 0.50) / 1.51) * (1.0 - smoothstep((release - 0.04) / 0.77))
     let flash = smoothstep(release / 0.06) * (1.0 - smoothstep((release - 0.09) / 0.31))
-    let ignition = 0.64 * focus + 0.36 * flash
-    let light = 0.34 + ignition * (0.43 + 0.23 * energy)
+    let ignition = dLerp(0.64 * focus + 0.36 * flash, 1.0, nitro)
+    let light = dLerp(0.34 + ignition * (0.43 + 0.23 * energy), 1.0, nitro)
     for i in 0..<evaUnit01Lenses.count {
         let lens = evaUnit01Lenses[i]
         let x = lens.x * pose.w
         let y = lens.y * pose.h
         let center = asukaSpritePoint(pose, x, y)
-        asukaSpriteGlow(c, pose, x, y, lens.radius * pose.h * (1.0 + 0.55 * ignition), rgba(255.0, 200.0, 83.0), 0.82 * light)
+        asukaSpriteGlow(c, pose, x, y, lens.radius * pose.h * (1.0 + 0.55 * ignition + 0.65 * nitro), rgba(255.0, 200.0, 83.0), dLerp(0.82 * light, 1.0, nitro))
         let iris = DashPath()
         if i == 0 {
             asukaX1Quad(iris, asukaSpritePoint(pose, 213.2, 300.4), asukaSpritePoint(pose, 223.6, 306.6),
@@ -1759,7 +1764,7 @@ private func asukaX1RoarScene(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePal
     c.restore()
 }
 
-private func evaMech(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double) {
+private func evaMech(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ nitro: Double) {
     let beast = g.kind == AsukaStage.X2
     let t = f.ctx.now
     let energy = evaEnergy(f)
@@ -1778,18 +1783,26 @@ private func evaMech(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ r
         evaLanceWings(c, f, g, pose)
     }
     if beast {
-        c.setShadow(blur: rect.height * 0.021, color: withAlpha(g.primary, 0.82))
+        c.setShadow(blur: rect.height * (0.021 + 0.013 * nitro), color: withAlpha(g.primary, 0.82 + 0.18 * nitro))
     }
-    asukaSpriteDraw(c, beast ? "eva_stage_x2" : "eva_stage_x1", pose)
+    let armor = beast ? "eva_stage_x2" : "eva_stage_x1"
+    asukaSpriteDraw(c, armor, pose)
     c.clearShadow()
-    let pulse = energy * (0.73 + 0.15 * dSin(t * (beast ? 6.2 : 4.2)))
+    if nitro > 0.0 {
+        asukaSpriteDraw(c, armor, pose, 0.28 * nitro, true)
+    }
+    let pulse = dLerp(energy * (0.73 + 0.15 * dSin(t * (beast ? 6.2 : 4.2))), 1.0, nitro)
     if !beast {
+        if nitro > 0.0 {
+            asukaSpriteGlow(c, pose, 370.0, 92.0, 50.0, g.secondary, 0.75 * nitro)
+            asukaSpriteGlow(c, pose, 79.0, 504.0, 40.0, g.secondary, 0.67 * nitro)
+        }
         let elapsed = f.ground?.elapsed ?? 0.0
         let pressure = f.ground?.pressure ?? 0.0
         asukaGroundTreadLip(c, pose, asukaGroundFar, elapsed, pressure)
         asukaGroundTreadLip(c, pose, asukaGroundNear, elapsed, pressure)
         let phase = dRem(elapsed, asukaX1BreathPeriod)
-        asukaX1Face(c, pose, phase, energy, g, f.ground?.roarRelease)
+        asukaX1Face(c, pose, phase, energy, g, f.ground?.roarRelease, nitro)
         evaWeaponLight(c, pose, false, pulse)
         return
     }
@@ -1798,7 +1811,7 @@ private func evaMech(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ r
         let lens = evaUnit02Lenses[i]
         let x = lens.x * pose.w
         let y = lens.y * pose.h
-        asukaSpriteGlow(c, pose, x, y, lens.radius * pose.h * 1.32, ink, pulse)
+        asukaSpriteGlow(c, pose, x, y, lens.radius * pose.h * (1.32 + 1.10 * nitro), ink, pulse)
         if i == 0 {
             let length = pose.h * 0.094
             let start = asukaSpritePoint(pose, x, y)
@@ -4117,7 +4130,7 @@ private func evaDrawEyes(_ c: DashCanvas, _ now: Double) {
     c.fillPath(path: lashes, color: rgba(32.0, 18.0, 21.0))
 }
 
-private func evaDrawPilot(_ c: DashCanvas, _ rect: DashRect, _ now: Double) {
+private func evaDrawPilot(_ c: DashCanvas, _ rect: DashRect, _ now: Double, _ nitro: Double) {
     let period = toDouble(evaPoseCount) / 24.0
     let progress = dRem(now, period) / period
     let pose = (roundInt(progress * toDouble(evaPoseCount)) + evaPoseCount) % evaPoseCount
@@ -4135,6 +4148,12 @@ private func evaDrawPilot(_ c: DashCanvas, _ rect: DashRect, _ now: Double) {
     // The suit in the original artwork fades into the cockpit at the footer.
     c.save()
     c.clipPath(path: evaBodySilhouette)
+    if nitro > 0.0 {
+        // Reflected light follows the green chest chevron and the red shoulder plates.
+        c.drawRadialGlow(cx: 297.0, cy: 316.0, radius: 66.0, innerColor: withAlpha(evaGreen, 0.90 * nitro), outerColor: withAlpha(evaGreen, 0.0))
+        c.drawRadialGlow(cx: 153.0, cy: 274.0, radius: 53.0, innerColor: withAlpha(evaAmber, 0.70 * nitro), outerColor: withAlpha(evaAmber, 0.0))
+        c.drawRadialGlow(cx: 430.0, cy: 291.0, radius: 46.0, innerColor: withAlpha(evaAmber, 0.62 * nitro), outerColor: withAlpha(evaAmber, 0.0))
+    }
     let fade = DashRect(x: 0.0, y: 562.4, width: 583.0, height: 29.6)
     c.fillLinearGradient(rect: fade, x1: 0.0, y1: fade.minY, x2: 0.0, y2: fade.maxY,
                          colors: [rgba(16.0, 10.0, 14.0, 0.0), rgba(16.0, 10.0, 14.0, 0.88)])

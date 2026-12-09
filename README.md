@@ -13,11 +13,13 @@
 | X1 | 初号机穿过八角传送门，双脚踏裂地面。左侧底板透出背景光，脚下的碎石随落脚掀起，随后初号机抬头、张颚、吐息。 |
 | X2 | 贰号机以交叉斩击切入，碎片与翡翠色电弧围绕暴走机体。 |
 
+开启氮气时，六档座舱都随客户端的 `nitroMix` 渐亮。A、E 档分别点亮绫波零的冰蓝色和青绿色发夹与胸前仪表，D 档点亮明日香的胸甲和肩甲，S 档点亮真嗣的胸部核心。X1 初号机亮起琥珀色双眼、荧绿色装甲和枪尖，X2 贰号机亮起四眼、红甲和刀锋。官方氮气全屏接管后会盖住座舱，退出时灯光随之回落。
+
 切档动画持续 1.18 秒，跨档和降档也会进入目标档位的专属过场。P 档和缺少档位信号时使用 D 档画面。仪表会随屏幕和导航布局调整，按车辆提供的数据展示功率、车电、胎压和胎温。有天气数据时，底栏也会显示天气和气温。
 
 ## 获取主题
 
-[下载 EVA 1.0.1 主题包](https://github.com/SilenceXSJ/NinebotDash-Theme-EVA/releases/download/v1.0.1/EVA-1.0.1.zip)。压缩包根目录包含 `theme.json`、`EVATheme.swift`、预览图和 18 张透明 PNG 分层。包内 ID 为 `eva`，官方索引规则对应的安装标识为 `hot.silencexsj.eva`。
+[下载 EVA 1.0.2 主题包](https://github.com/SilenceXSJ/NinebotDash-Theme-EVA/releases/download/v1.0.2/EVA-1.0.2.zip)。压缩包根目录包含 `theme.json`、`EVATheme.swift`、预览图和 18 张透明 PNG 分层。包内 ID 为 `eva`，官方索引规则对应的安装标识为 `hot.silencexsj.eva`。
 
 这个独立仓库使用 NinebotDash 的社区主题格式。应用内「主题市场」从官方索引获取主题列表。[官方社区主题索引](https://github.com/zyfzsi/NinebotDash-Themes)
 
