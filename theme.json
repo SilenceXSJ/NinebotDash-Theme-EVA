@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "eva",
+  "version": "1.0.0",
+  "name": "EVA",
+  "shortTag": "六档座舱",
+  "subtitle": "绫波零、明日香与碇真嗣 · 初号机与贰号机接战",
+  "description": "A/E 档由绫波零驾驶零号机助力与节能巡航，D 档保留经典红服明日香的单姿态、呼吸与双眼同步眨动。S 档切入碇真嗣的运动座舱，X1 唤醒初号机，X2 进入暴走贰号机。六种目标档转场随实车档位触发，P 档暂用 D 档画面。",
+  "author": "SilenceXSJ",
+  "authorUrl": "https://github.com/SilenceXSJ",
+  "appearance": "dark",
+  "license": "GPL-3.0-only",
+  "brands": [
+    "all"
+  ],
+  "screens": [
+    "all"
+  ],
+  "tags": [
+    "scifi",
+    "mechanical",
+    "racing"
+  ],
+  "entryFile": "EVATheme.swift",
+  "entry": "drawEVATheme",
+  "preview": "preview.jpg",
+  "assets": [
+    "assets/eva_stage_ae_back_hair.png",
+    "assets/eva_stage_ae_body.png",
+    "assets/eva_stage_ae_eye_ink.png",
+    "assets/eva_stage_ae_eyes.png",
+    "assets/eva_stage_ae_face.png",
+    "assets/eva_stage_ae_fringe.png",
+    "assets/eva_stage_ae_instruments.png",
+    "assets/eva_stage_d.png",
+    "assets/eva_stage_s_hair.png",
+    "assets/eva_stage_s_head.png",
+    "assets/eva_stage_s_hips.png",
+    "assets/eva_stage_s_left_arm.png",
+    "assets/eva_stage_s_right_arm.png",
+    "assets/eva_stage_s_torso.png",
+    "assets/eva_stage_x1.png",
+    "assets/eva_stage_x1_head.png",
+    "assets/eva_stage_x1_jaw.png",
+    "assets/eva_stage_x2.png"
+  ],
+  "capabilities": {
+    "reactive": true,
+    "navigation": true,
+    "mapBackdrop": true,
+    "continuousDynamic": true,
+    "fullScreenMap": false,
+    "requiresNinebotBLE": false,
+    "usesGear": true,
+    "nitroOpaqueTakeover": false,
+    "customWallpaper": false
+  },
+  "mirrors": []
+}
