@@ -705,6 +705,7 @@ struct AsukaGroundPaths {
     let scarp: DashPath
     let scarpShade: DashPath
     let bed: DashPath
+    let leftRiftBed: DashPath
     let shelves: DashPath
     let face: DashPath
     let side: DashPath
@@ -847,6 +848,7 @@ private func asukaGroundFault(_ paths: AsukaGroundPaths, _ fault: AsukaGroundRif
     let wave = dClamp((age - fault.delay) / 0.92, 0.0, 1.0)
     var reach = limit * dMin(1.0, 1.40 * wave * (2.0 - wave)) - originDistance
     let direction = fault.stops[1].at.x > fault.stops[0].at.x ? 1.0 : -1.0
+    let bed = direction < 0.0 ? paths.leftRiftBed : paths.bed
     let depth = 0.65 + 0.80 * pressure
     for i in 1..<fault.stops.count {
         if reach <= 0.0 {
@@ -872,7 +874,7 @@ private func asukaGroundFault(_ paths: AsukaGroundPaths, _ fault: AsukaGroundRif
         let toeA = lerpPoint(lipA, bankA, 0.35)
         let toeB = lerpPoint(lipB, bankB, 0.35)
         asukaGroundPolygon(paths.shelves, [shoulderA, shoulderB, lipB, lipA])
-        asukaGroundPolygon(paths.bed, [lipA, lipB, bankB, bite, bankA])
+        asukaGroundPolygon(bed, [lipA, lipB, bankB, bite, bankA])
         let lit = (b.at.y - a.at.y) * direction < 2.0
         asukaGroundPolygon(lit ? paths.face : paths.side, [lipA, lipB, toeB, toeA])
         if lit && a.width >= b.width && dAbs(tip.x - a.at.x) > 12.0 {
@@ -882,6 +884,9 @@ private func asukaGroundFault(_ paths: AsukaGroundPaths, _ fault: AsukaGroundRif
             let thickness = dMin(2.8, 0.72 * (toeA.y - lipA.y))
             asukaGroundPolygon(paths.seam, [lipA, glint, DashPoint(x: glint.x, y: glint.y + 0.28 * thickness),
                                            DashPoint(x: lipA.x, y: lipA.y + thickness)])
+        } else if direction < 0.0 && !lit {
+            let bevel = lerpPoint(lipB, shoulderB, 0.36)
+            asukaGroundPolygon(paths.facets, [lerpPoint(lipA, lipB, 0.42), lipB, bevel])
         }
         reach -= length
     }
@@ -950,9 +955,9 @@ private func asukaGroundBasin(_ paths: AsukaGroundPaths, _ site: AsukaGroundSite
 }
 
 private func asukaGroundDamage(_ site: AsukaGroundSite, _ age: Double, _ pressure: Double) -> AsukaGroundPaths {
-    let paths = AsukaGroundPaths(hollow: DashPath(), scarp: DashPath(), scarpShade: DashPath(), bed: DashPath(), shelves: DashPath(), face: DashPath(),
-                                 side: DashPath(), tops: [DashPath(), DashPath(), DashPath()], facets: DashPath(), splits: DashPath(), edge: DashPath(),
-                                 seam: DashPath(), chips: DashPath(), chipFaces: DashPath())
+    let paths = AsukaGroundPaths(hollow: DashPath(), scarp: DashPath(), scarpShade: DashPath(), bed: DashPath(), leftRiftBed: DashPath(),
+                                 shelves: DashPath(), face: DashPath(), side: DashPath(), tops: [DashPath(), DashPath(), DashPath()],
+                                 facets: DashPath(), splits: DashPath(), edge: DashPath(), seam: DashPath(), chips: DashPath(), chipFaces: DashPath())
     asukaGroundBasin(paths, site, age, pressure)
     for fault in site.rifts {
         asukaGroundFault(paths, fault, asukaGroundBranchDistance(site, fault.stops[0].at), age, pressure)
@@ -1028,6 +1033,7 @@ private func asukaGroundAtBoot(_ c: DashCanvas, _ f: EVAFrame, _ pose: AsukaSpri
         c.fillPath(path: paths.scarp, color: rgba(102.0, 86.0, 117.0, strength))
         c.fillPath(path: paths.scarpShade, color: rgba(45.0, 35.0, 55.0, strength))
         c.fillPath(path: paths.shelves, color: rgba(99.0, 83.0, 111.0, 0.21 * strength))
+        c.fillPath(path: paths.leftRiftBed, color: withAlpha(shadow, 0.62 * strength))
         c.fillPath(path: paths.bed, color: withAlpha(shadow, strength))
         c.fillPath(path: paths.face, color: rgba(86.0, 69.0, 101.0, strength))
         c.fillPath(path: paths.side, color: rgba(43.0, 33.0, 54.0, strength))
@@ -1142,8 +1148,17 @@ private func asukaGroundFloor(_ c: DashCanvas, _ f: EVAFrame, _ pose: AsukaSprit
     let floor = DashRect(x: f.stage.workRect.x, y: horizon, width: f.stage.workRect.width, height: f.footerY - horizon)
     guard floor.height > 0.0 else { return }
     c.fillLinearGradient(rect: floor, x1: 0.0, y1: horizon, x2: 0.0, y2: f.footerY,
-                         colors: [rgba(44.0, 37.0, 54.0, 0.0), rgba(53.0, 45.0, 62.0, 0.82), rgba(56.0, 47.0, 63.0, 0.97), rgba(43.0, 36.0, 50.0)],
+                         colors: [rgba(44.0, 37.0, 54.0, 0.0), rgba(53.0, 45.0, 62.0, 0.18), rgba(56.0, 47.0, 63.0, 0.27), rgba(43.0, 36.0, 50.0, 0.34)],
                          locations: [0.0, 0.35, 0.69, 1.0])
+    // Keep the mineral tone around the weight-bearing floor and let the backdrop show through on the left.
+    c.save()
+    c.clipRect(rect: floor)
+    c.translate(dx: dLerp(far.x, floor.maxX, 0.32), dy: floor.maxY)
+    c.scale(sx: floor.width * 0.67, sy: floor.height)
+    c.drawRadialGradient(cx: 0.0, cy: 0.0, radius: 1.0,
+                         colors: [rgba(56.0, 47.0, 63.0, 0.56), rgba(53.0, 44.0, 62.0, 0.36), rgba(51.0, 43.0, 59.0, 0.0)],
+                         locations: [0.0, 0.55, 1.0])
+    c.restore()
     // One cast shadow lies across the receding floor, touching both treads.
     let shade = DashPath()
     asukaGroundPolygon(shade, [DashPoint(x: near.x - depth * 0.22, y: near.y), DashPoint(x: far.x - depth * 0.21, y: far.y - depth * 0.06),

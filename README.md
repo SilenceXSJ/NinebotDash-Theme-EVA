@@ -10,14 +10,14 @@
 | E | 绫波零进入 LCL 培养舱。回收能量时，液柱与导管泛起翡翠色亮光。 |
 | D | 红色驾驶服的明日香。双眼同步眨动，背后的蜂窝与雷达环持续扫描。 |
 | S | 碇真嗣进入运动座舱。出力上升时，导轨加速，肩部锁臂向外展开。 |
-| X1 | 初号机穿过八角传送门，双脚踏裂地面，随后抬头、张颚、吐息。 |
+| X1 | 初号机穿过八角传送门，双脚踏裂地面。左侧底板透出背景光，脚下的碎石随落脚掀起，随后初号机抬头、张颚、吐息。 |
 | X2 | 贰号机以交叉斩击切入，碎片与翡翠色电弧围绕暴走机体。 |
 
 切档动画持续 1.18 秒，跨档和降档也会进入目标档位的专属过场。P 档和缺少档位信号时使用 D 档画面。仪表会随屏幕和导航布局调整，按车辆提供的数据展示功率、车电、胎压和胎温。有天气数据时，底栏也会显示天气和气温。
 
 ## 获取主题
 
-[下载 EVA 1.0.0 主题包](https://github.com/SilenceXSJ/NinebotDash-Theme-EVA/releases/download/v1.0.0/EVA-1.0.0.zip)。压缩包根目录包含 `theme.json`、`EVATheme.swift`、预览图和 18 张透明 PNG 分层。包内 ID 为 `eva`，官方索引规则对应的安装标识为 `hot.silencexsj.eva`。
+[下载 EVA 1.0.1 主题包](https://github.com/SilenceXSJ/NinebotDash-Theme-EVA/releases/download/v1.0.1/EVA-1.0.1.zip)。压缩包根目录包含 `theme.json`、`EVATheme.swift`、预览图和 18 张透明 PNG 分层。包内 ID 为 `eva`，官方索引规则对应的安装标识为 `hot.silencexsj.eva`。
 
 这个独立仓库使用 NinebotDash 的社区主题格式。应用内「主题市场」从官方索引获取主题列表。[官方社区主题索引](https://github.com/zyfzsi/NinebotDash-Themes)
 
