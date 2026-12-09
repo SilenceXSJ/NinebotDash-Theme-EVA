@@ -335,15 +335,15 @@ private func asukaX1Project(_ c: DashCanvas, _ projection: AsukaX1Projection?) {
 // Clip readable layers in physical screen coordinates, before applying a moving slice's offset.
 private func evaScene(_ canvas: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ hud: Double,
                       _ zoom: Double = 1.0, _ dx: Double = 0.0, _ dy: Double = 0.0, _ spin: Double = 0.0,
-                      camera: AsukaX1Projection? = nil, refraction: AsukaX1Projection? = nil) {
+                      camera: AsukaX1Projection? = nil, refraction: AsukaX1Projection? = nil, lite: Bool = false) {
     let portrait = evaPortraitRect(f, g, zoom)
-    let fixedMap = camera != nil && refraction == nil && f.mapMix > 0.015
+    let fixedMap = !lite && camera != nil && refraction == nil && f.mapMix > 0.015
     canvas.save()
     asukaX1Project(canvas, refraction)
     asukaX1Project(canvas, camera)
     canvas.translate(dx: dx, dy: dy)
-    evaBackdrop(canvas, f, g, portrait)
-    if g.kind == AsukaStage.X1 && portrait.height > 0.0 {
+    evaBackdrop(canvas, f, g, portrait, lite)
+    if !lite && g.kind == AsukaStage.X1 && portrait.height > 0.0 {
         // The gantry stands behind the loaded floor. Both sit beneath the dashboard overlays.
         evaStageHardware(canvas, f, g, portrait)
         let work = f.stage.workRect
@@ -359,16 +359,16 @@ private func evaScene(_ canvas: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalett
     asukaX1Project(canvas, refraction)
     asukaX1Project(canvas, camera)
     canvas.translate(dx: dx, dy: dy)
-    if g.kind != AsukaStage.X1 {
+    if !lite && g.kind != AsukaStage.X1 {
         evaStageHardware(canvas, f, g, portrait)
     }
     evaWatermark(canvas, f, g, portrait.midX)
-    evaPortrait(canvas, f, g, portrait, spin)
+    evaPortrait(canvas, f, g, portrait, spin, lite)
     if fixedMap {
         canvas.restore()
     }
     let dock = f.stage.navSlot.rect
-    if f.mapMix > 0.015 && refraction == nil {
+    if !lite && f.mapMix > 0.015 && refraction == nil {
         let slot = evaNavViewportSlot(f)
         let pal = DashThemePalette(isDark: true, bgPrimary: evaBlack, surfaceFill: g.bgGlow, surfaceStroke: g.primary,
                                    trackFill: g.bgGlow, textPrimary: g.coreWhite, textSecondary: g.secondary,
@@ -383,9 +383,11 @@ private func evaScene(_ canvas: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalett
     }
     let deckTop = dLerp(f.deck.y, dock.maxY + mHy(f.ctx.metrics, 5.0), f.mapMix)
     let deck = DashRect(x: f.deck.x, y: deckTop, width: f.deck.width, height: f.footerY - deckTop)
-    evaDriveDeck(canvas, f, g, deck)
-    evaPocket(canvas, f, g)
-    evaFooter(canvas, f, g)
+    evaDriveDeck(canvas, f, g, deck, lite)
+    if !lite {
+        evaPocket(canvas, f, g)
+        evaFooter(canvas, f, g)
+    }
     canvas.restore()
     if hud < 1.0 {
         canvas.fillRect(rect: f.screen, color: rgba(4.0, 5.0, 7.0, 1.0 - hud))
@@ -428,12 +430,35 @@ private func evaPortraitRect(_ f: EVAFrame, _ g: AsukaStagePalette, _ zoom: Doub
     return DashRect(x: dClamp(x, lane.minX, lane.maxX - width), y: y, width: width, height: height)
 }
 
-private func evaPortrait(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double) {
+private func evaPortrait(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ lite: Bool) {
     guard rect.height > 0.0 else { return }
     let m = f.ctx.metrics
     let nitro = f.ctx.fx.nitroMix
     c.save()
     c.clipRect(rect: DashRect(x: f.stage.workRect.x, y: f.stage.workRect.y, width: f.stage.workRect.width, height: f.deck.height))
+    if lite {
+        if g.kind == AsukaStage.A || g.kind == AsukaStage.E {
+            let body = asukaSpriteRoot(rect, 438.0, 740.0, spin)
+            asukaSpriteDraw(c, "eva_stage_ae_body", body)
+            asukaSpriteDraw(c, "eva_stage_ae_face", body)
+            asukaSpriteDraw(c, "eva_stage_ae_fringe", body)
+        } else if g.kind == AsukaStage.D {
+            asukaSpriteDraw(c, "eva_stage_d", asukaSpriteRoot(rect, 583.0, 592.0, spin))
+        } else if g.kind == AsukaStage.S {
+            evaShinji(c, f, g, rect, spin, 0.0, true)
+        } else if g.kind == AsukaStage.X1 {
+            let body = asukaX1Pose(rect, spin)
+            let phase = dRem(f.ground?.elapsed ?? 0.0, asukaX1BreathPeriod)
+            let face = asukaX1FacePose(body, phase, false)
+            asukaSpriteDraw(c, "eva_stage_x1", body)
+            asukaSpriteDraw(c, "eva_stage_x1_head", face.head)
+            asukaSpriteDraw(c, "eva_stage_x1_jaw", face.jaw)
+        } else {
+            asukaSpriteDraw(c, "eva_stage_x2", asukaSpriteRoot(rect, 670.0, 900.0, spin))
+        }
+        c.restore()
+        return
+    }
     c.drawRadialGlow(cx: rect.midX, cy: rect.maxY - rect.height * 0.56, radius: rect.height * (g.kind == AsukaStage.X1 ? 0.38 : 0.52),
                      innerColor: withAlpha(g.primary, 0.24), outerColor: withAlpha(g.primary, 0.0))
     if g.kind == AsukaStage.A || g.kind == AsukaStage.E {
@@ -589,21 +614,23 @@ private func evaRei(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ re
     asukaSpriteGlow(c, base, 209.0, 472.0, 23.0 + 35.0 * nitro, g.primary, dLerp(light + 0.24 * regen, 0.94, nitro))
 }
 
-private func evaShinji(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ nitro: Double) {
+private func evaShinji(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ nitro: Double, _ lite: Bool = false) {
     let base = asukaSpriteRoot(rect, 550.0, 880.0, spin)
     let phase = dRem(f.ctx.now, 3.8) * 2.0 * DASH_PI / 3.8
     let load = f.ctx.fx.loadOutFrac
     let brace = smoothstep(0.5 - 0.5 * dCos(phase))
     let effort = 0.62 * brace + 0.38 * load
     let torso = asukaSpriteJoint(base, 306.0, 780.0, 0.0, 1.0, dLerp(1.008, 0.973, effort))
-    let reach = dLerp(-0.80, 2.45, effort)
-    let right = asukaSpriteJoint(torso, 476.0, 454.0, -reach)
-    let left = asukaSpriteJoint(torso, 140.0, 455.0, reach)
-    asukaSpriteDraw(c, "eva_stage_s_right_arm", right)
-    asukaSpriteDraw(c, "eva_stage_s_hips", base)
-    asukaSpriteDraw(c, "eva_stage_s_left_arm", left)
+    if !lite {
+        let reach = dLerp(-0.80, 2.45, effort)
+        let right = asukaSpriteJoint(torso, 476.0, 454.0, -reach)
+        let left = asukaSpriteJoint(torso, 140.0, 455.0, reach)
+        asukaSpriteDraw(c, "eva_stage_s_right_arm", right)
+        asukaSpriteDraw(c, "eva_stage_s_hips", base)
+        asukaSpriteDraw(c, "eva_stage_s_left_arm", left)
+    }
     asukaSpriteDraw(c, "eva_stage_s_torso", torso)
-    if nitro > 0.0 {
+    if !lite && nitro > 0.0 {
         asukaSpriteDraw(c, "eva_stage_s_torso", torso, 0.20 * nitro, true)
     }
 
@@ -612,6 +639,9 @@ private func evaShinji(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _
     let head = asukaSpriteJoint(torso, 277.0, 249.0, dLerp(-1.55, 2.05, effort), 1.0 + 0.019 * effort,
                                 1.0, 4.5 * effort, 4.0 * effort)
     asukaSpriteDraw(c, "eva_stage_s_head", head)
+    if lite {
+        return
+    }
     let sync = dLerp(smoothstep((load - 0.55) / 0.45), 1.0, nitro)
     if sync > 0.0 {
         let near = asukaSpritePoint(head, 288.2, 187.7)
@@ -2406,7 +2436,7 @@ private func evaStageHardware(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePal
     c.restore()
 }
 
-private func evaBackdrop(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect) {
+private func evaBackdrop(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ lite: Bool) {
     let centerX = rect.midX
     let mech = g.kind == AsukaStage.X1 || g.kind == AsukaStage.X2
     let m = f.ctx.metrics
@@ -2435,6 +2465,9 @@ private func evaBackdrop(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette,
                              x1: 0.0, y1: 0.0, x2: edge, y2: 0.0, colors: [glow, clear])
         c.fillLinearGradient(rect: DashRect(x: w - edge, y: 0.0, width: edge, height: h),
                              x1: w - edge, y1: 0.0, x2: w, y2: 0.0, colors: [clear, glow])
+    }
+    if lite {
+        return
     }
     let grid = DashPath()
     let step = mPx(m, 32.0)
@@ -2807,11 +2840,16 @@ private func evaHeader(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _
                    withAlpha(g.secondary, alpha))
 }
 
-private func evaDriveDeck(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ box: DashRect) {
+private func evaDriveDeck(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ box: DashRect, _ lite: Bool) {
     let m = f.ctx.metrics
     let fx = f.ctx.fx
     let sync = dClamp(g.syncBase * 0.78 + 0.18 * fx.speedFrac + 0.19 * fx.loadOutFrac, 0.0, 1.0)
-    evaHeader(c, f, g, box, sync)
+    if lite {
+        let barY = box.y + mHy(m, 18.0)
+        c.drawLine(x1: box.x, y1: barY, x2: box.x + box.width * sync, y2: barY, color: g.primary, width: mLine(m, 2.4))
+    } else {
+        evaHeader(c, f, g, box, sync)
+    }
     let scale = dMin(box.width / 270.0, f.deck.height / 370.0)
     let arcR = 152.0 * scale * dLerp(1.0, 0.59, f.mapMix)
     let arcX = box.x + box.width * dLerp(162.0 / 270.0, 0.44, f.mapMix)
@@ -2828,21 +2866,23 @@ private func evaDriveDeck(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette
     let bracketL = gauge.maxX + edge
     let bracketR = box.maxX - edge
     var pt = dMin(mSp(m, base), dMin(box.height * 0.64, box.width / (0.72 * toDouble(strLen(speed)))))
-    if g.kind == AsukaStage.A {
-        evaOpticalArc(c, f, g, arcX, arcY, arcR)
-    } else if g.kind == AsukaStage.D {
-        evaLoadArc(c, f, g, arcX, arcY, arcR)
-    } else if g.kind == AsukaStage.E {
-        evaFluidColumn(c, f, g, gauge)
-    } else {
-        evaPowerLadder(c, f, g, gauge)
+    if !lite {
+        if g.kind == AsukaStage.A {
+            evaOpticalArc(c, f, g, arcX, arcY, arcR)
+        } else if g.kind == AsukaStage.D {
+            evaLoadArc(c, f, g, arcX, arcY, arcR)
+        } else if g.kind == AsukaStage.E {
+            evaFluidColumn(c, f, g, gauge)
+        } else {
+            evaPowerLadder(c, f, g, gauge)
+        }
     }
     if g.kind == AsukaStage.S {
         let room = 2.0 * (dMin(cx - bracketL, bracketR - cx) - 3.0 * edge)
         pt = dMin(pt, room / (0.68 * wide * toDouble(strLen(speed))))
     }
     let readY = dMin(box.maxY - mHy(m, 16.0), cy + pt * 0.62)
-    if g.kind == AsukaStage.S {
+    if !lite && g.kind == AsukaStage.S {
         let bracketTop = dMax(box.y + edge, cy - pt * 0.52)
         let bracketBottom = dMin(box.maxY - edge, readY + mSp(m, 15.0))
         evaJetBrackets(c, f, g, bracketL, bracketR, bracketTop, bracketBottom)
@@ -2850,20 +2890,22 @@ private func evaDriveDeck(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette
     c.save()
     c.translate(dx: cx, dy: cy)
     c.scale(sx: wide, sy: 1.0)
-    c.drawText(text: "88", x: 0.0, y: 0.0, size: pt, weight: DashFontWeight.heavy, color: withAlpha(g.primary, 0.08),
-               align: DashTextAlign.center, monoDigits: true)
-    if g.kind == AsukaStage.S || g.kind == AsukaStage.X1 || g.kind == AsukaStage.X2 {
-        let shift = mPx(m, 3.2)
-        c.drawText(text: speed, x: -shift, y: 0.0, size: pt, weight: DashFontWeight.heavy, color: withAlpha(g.danger, 0.62),
+    if !lite {
+        c.drawText(text: "88", x: 0.0, y: 0.0, size: pt, weight: DashFontWeight.heavy, color: withAlpha(g.primary, 0.08),
                    align: DashTextAlign.center, monoDigits: true)
-        c.drawText(text: speed, x: shift, y: 0.0, size: pt, weight: DashFontWeight.heavy, color: withAlpha(g.secondary, 0.55),
-                   align: DashTextAlign.center, monoDigits: true)
+        if g.kind == AsukaStage.S || g.kind == AsukaStage.X1 || g.kind == AsukaStage.X2 {
+            let shift = mPx(m, 3.2)
+            c.drawText(text: speed, x: -shift, y: 0.0, size: pt, weight: DashFontWeight.heavy, color: withAlpha(g.danger, 0.62),
+                       align: DashTextAlign.center, monoDigits: true)
+            c.drawText(text: speed, x: shift, y: 0.0, size: pt, weight: DashFontWeight.heavy, color: withAlpha(g.secondary, 0.55),
+                       align: DashTextAlign.center, monoDigits: true)
+        }
     }
     c.drawText(text: speed, x: 0.0, y: 0.0, size: pt, weight: DashFontWeight.heavy, color: g.coreWhite,
                align: DashTextAlign.center, monoDigits: true, glowColor: withAlpha(g.primary, 0.78))
     c.restore()
-    evaLoadText(c, f, g, cx, readY)
-    if f.mapMix < 0.12 {
+    evaLoadText(c, f, g, cx, readY, lite)
+    if !lite && f.mapMix < 0.12 {
         evaAuxiliary(c, f, g, box, sync, 1.0 - f.mapMix / 0.12)
     }
 }
@@ -2901,7 +2943,7 @@ private func evaReadoutShade(_ c: DashCanvas, _ x: Double, _ y: Double, _ rx: Do
     c.restore()
 }
 
-private func evaLoadText(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ center: Double, _ y: Double) {
+private func evaLoadText(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ center: Double, _ y: Double, _ lite: Bool) {
     let m = f.ctx.metrics
     let mix = f.ctx.fx.powerMix
     let beast = g.kind == AsukaStage.X2
@@ -2913,10 +2955,13 @@ private func evaLoadText(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette,
     let tail = pt * 0.68 * toDouble(iMax(6, strLen(value)))
     let safeEnd = f.deck.maxX - mPx(m, g.kind == AsukaStage.S ? 16.0 : 4.0)
     let x = g.kind == AsukaStage.D ? center : dMin(center, safeEnd - gap - tail)
-    if beast || g.kind == AsukaStage.X1 {
+    if !lite && (beast || g.kind == AsukaStage.X1) {
         evaReadoutShade(c, x + mWx(m, 26.0), y, dMin(f.deck.width * 0.54, mWx(m, 139.0)), mHy(m, 26.0))
     }
     evaLabel(c, "km/h", x - gap, y, mSp(m, 21.0), g.coreWhite, DashTextAlign.right)
+    if lite {
+        return
+    }
     let regen = f.ctx.fx.loadRegenFrac > f.ctx.fx.loadOutFrac
     let outputInk = g.kind == AsukaStage.S || g.kind == AsukaStage.X1 ? g.secondary : g.primary
     let accent = regen ? evaGreen : (beast ? rgba(255.0, 203.0, 126.0) : outputInk)
@@ -3611,41 +3656,56 @@ private func evaCombatGlitch(_ c: DashCanvas, _ s: EVAShift) {
     let m = f.ctx.metrics
     let w = f.screen.width
     let h = f.screen.height / 8.0
+    let stripHeight = h + 0.5
     let settled = DashPath()
-    var hasSettled = false
-    evaScene(c, f, s.old, s.hud)
+    let leftMask = DashPath()
+    let rightMask = DashPath()
     let edges = DashPath()
-    for side in 0..<2 {
-        let fromLeft = side == 0
-        let moving = DashPath()
-        var widthSum = 0.0
-        var driftSum = 0.0
-        for row in 0..<4 {
-            let i = row * 2 + side
-            let bp = evaQuart((s.p - toDouble((i * 3) % 7) * 0.045) / 0.50)
-            let box = DashRect(x: fromLeft ? 0.0 : w * (1.0 - bp), y: h * toDouble(i), width: w * bp, height: h + 0.5)
-            if bp >= 1.0 {
-                settled.addRect(box)
-                hasSettled = true
-            } else if bp > 0.005 {
-                moving.addRect(box)
-                widthSum += bp
-                driftSum += bp * (1.0 - bp)
-                let edge = fromLeft ? box.maxX : box.minX
-                edges.moveTo(edge, box.y)
-                edges.lineTo(edge, box.maxY)
+    var settledCount = 0
+    var leftWidthSum = 0.0
+    var leftDriftSum = 0.0
+    var rightWidthSum = 0.0
+    var rightDriftSum = 0.0
+    for i in 0..<8 {
+        let bp = evaQuart((s.p - toDouble((i * 3) % 7) * 0.045) / 0.50)
+        let fromLeft = i % 2 == 0
+        let box = DashRect(x: fromLeft ? 0.0 : w * (1.0 - bp), y: h * toDouble(i), width: w * bp, height: stripHeight)
+        if bp >= 1.0 {
+            settled.addRect(box)
+            settledCount += 1
+        } else if bp > 0.005 {
+            if fromLeft {
+                leftMask.addRect(box)
+                leftWidthSum += bp
+                leftDriftSum += bp * (1.0 - bp)
+            } else {
+                rightMask.addRect(box)
+                rightWidthSum += bp
+                rightDriftSum += bp * (1.0 - bp)
             }
-        }
-        // The eight bands open on their own clocks. Sample each moving side once.
-        if widthSum > 0.0 {
-            let shift = mWx(m, 28.0 * driftSum / widthSum) * (fromLeft ? -1.0 : 1.0)
-            c.save()
-            c.clipPath(path: moving)
-            evaScene(c, f, s.new, s.hud, 1.0, shift)
-            c.restore()
+            let edge = fromLeft ? box.maxX : box.minX
+            edges.moveTo(edge, box.y)
+            edges.lineTo(edge, box.maxY)
         }
     }
-    if hasSettled {
+    if settledCount < 8 {
+        evaScene(c, f, s.old, s.hud)
+    }
+    if leftWidthSum > 0.0 {
+        let shift = -mWx(m, 28.0 * leftDriftSum / leftWidthSum)
+        c.save()
+        c.clipPath(path: leftMask)
+        evaScene(c, f, s.new, s.hud, 1.0, shift, 0.0, 0.0, lite: true)
+        c.restore()
+    }
+    if rightWidthSum > 0.0 {
+        let shift = mWx(m, 28.0 * rightDriftSum / rightWidthSum)
+        c.save()
+        c.clipPath(path: rightMask)
+        evaScene(c, f, s.new, s.hud, 1.0, shift, 0.0, 0.0, lite: true)
+        c.restore()
+    }
+    if settledCount > 0 {
         c.save()
         c.clipPath(path: settled)
         evaScene(c, f, s.new, s.hud)
@@ -3754,53 +3814,58 @@ private func evaShards(_ c: DashCanvas, _ s: EVAShift, _ explode: Double, _ dx: 
     let m = f.ctx.metrics
     let radius = evaDistance(f.screen.width, f.screen.height)
     let fade = dClamp((0.86 - s.p) / 0.41, 0.0, 1.0)
-    // Three adjacent fragments share a sample of the outgoing cockpit. Their individual
-    // trajectories and rims stay independent, with at most four full scene draws per frame.
+    // Twelve fragments keep independent trajectories and rims while sharing two lite passes.
+    let evenMask = DashPath()
+    let oddMask = DashPath()
     let rims = [DashPath(), DashPath()]
-    for group in 0..<4 {
-        let mask = DashPath()
-        var visible = false
-        var sampleX = 0.0
-        var sampleY = 0.0
-        var sampleSpin = 0.0
-        for part in 0..<3 {
-            let i = group * 3 + part
-            let a = toDouble(i) * DASH_PI / 6.0 - 0.20
-            let mid = a + DASH_PI / 12.0
-            let spin = explode * (i % 2 == 0 ? 1.0 : -1.0) * (0.28 + 0.10 * toDouble(i % 4))
-            let dist = explode * mPx(m, 360.0 + 140.0 * toDouble(i % 3))
-            let ox = dx + dist * dCos(mid)
-            let oy = dy + dist * dSin(mid)
-            if part == 1 {
-                let anchorR = radius * 0.22
-                sampleX = ox + anchorR * (dCos(mid + spin) - dCos(mid))
-                sampleY = oy + anchorR * (dSin(mid + spin) - dSin(mid))
-                sampleSpin = spin
-            }
-            let x = f.screen.midX + ox
-            let y = f.screen.midY + oy
-            let bx = x + radius * dCos(a + spin)
-            let by = y + radius * dSin(a + spin)
-            let ex = x + radius * dCos(a + DASH_PI / 6.0 + spin)
-            let ey = y + radius * dSin(a + DASH_PI / 6.0 + spin)
-            if dMax(x, dMax(bx, ex)) < 0.0 || dMin(x, dMin(bx, ex)) > f.screen.width || dMax(y, dMax(by, ey)) < 0.0 || dMin(y, dMin(by, ey)) > f.screen.height {
-                continue
-            }
-            let shard = DashPath()
-            shard.moveTo(x, y)
-            shard.lineTo(bx, by)
-            shard.lineTo(ex, ey)
-            shard.close()
-            mask.addPath(shard)
-            rims[i % 2].addPath(shard)
-            visible = true
+    var hasEven = false
+    var hasOdd = false
+    for i in 0..<12 {
+        let a = toDouble(i) * DASH_PI / 6.0 - 0.20
+        let mid = a + DASH_PI / 12.0
+        let spin = explode * (i % 2 == 0 ? 1.0 : -1.0) * (0.28 + 0.10 * toDouble(i % 4))
+        let dist = explode * mPx(m, 360.0 + 140.0 * toDouble(i % 3))
+        let ox = dx + dist * dCos(mid)
+        let oy = dy + dist * dSin(mid)
+        let x = f.screen.midX + ox
+        let y = f.screen.midY + oy
+        let bx = x + radius * dCos(a + spin)
+        let by = y + radius * dSin(a + spin)
+        let ex = x + radius * dCos(a + DASH_PI / 6.0 + spin)
+        let ey = y + radius * dSin(a + DASH_PI / 6.0 + spin)
+        if dMax(x, dMax(bx, ex)) < 0.0 || dMin(x, dMin(bx, ex)) > f.screen.width || dMax(y, dMax(by, ey)) < 0.0 || dMin(y, dMin(by, ey)) > f.screen.height {
+            continue
         }
-        if visible {
-            c.save()
-            c.clipPath(path: mask)
-            evaScene(c, f, s.old, s.hud, 1.0, sampleX, sampleY, sampleSpin)
-            c.restore()
+        let shard = DashPath()
+        shard.moveTo(x, y)
+        shard.lineTo(bx, by)
+        shard.lineTo(ex, ey)
+        shard.close()
+        if i % 2 == 0 {
+            evenMask.addPath(shard)
+            rims[0].addPath(shard)
+            hasEven = true
+        } else {
+            oddMask.addPath(shard)
+            rims[1].addPath(shard)
+            hasOdd = true
         }
+    }
+    let origin = DashPoint(x: f.screen.midX, y: f.screen.midY)
+    let at = DashPoint(x: origin.x + dx, y: origin.y + dy)
+    if hasEven {
+        let lens = AsukaX1Projection(origin: origin, at: at, scale: 1.0 + 0.24 * explode)
+        c.save()
+        c.clipPath(path: evenMask)
+        evaScene(c, f, s.old, s.hud, 1.0, 0.0, 0.0, 0.26 * explode, camera: lens, lite: true)
+        c.restore()
+    }
+    if hasOdd {
+        let lens = AsukaX1Projection(origin: origin, at: at, scale: 1.0 + 0.36 * explode)
+        c.save()
+        c.clipPath(path: oddMask)
+        evaScene(c, f, s.old, s.hud, 1.0, 0.0, 0.0, -0.26 * explode, camera: lens, lite: true)
+        c.restore()
     }
     c.strokePath(path: rims[0], color: withAlpha(s.new.secondary, 0.90 * fade), lineWidth: mLine(m, 2.2))
     c.strokePath(path: rims[1], color: withAlpha(s.new.primary, 0.90 * fade), lineWidth: mLine(m, 2.2))
