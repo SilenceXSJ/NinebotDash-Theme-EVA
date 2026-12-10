@@ -43,7 +43,7 @@
 
 三个主题的清单和预览各自在 `themes/` 下。共用的绘制源码在 `src/EVATheme.swift.j2`，角色矢量母稿在 `artwork/`。修改母稿后先运行 `uv run scripts/render_assets.py`。修改绘制源码、清单或贴图后，运行 `uv run scripts/build_themes.py`，即可刷新各包的单文件 Swift 入口和所需贴图。
 
-仓库根目录的 `ninebot-themes.json` 提供子主题选择，根目录的 `theme.json` 兼容六档版原有的市场登记。发布两个独立版时，将 `registry/repos/` 中的两个注册文件提交到官方索引的 `repos/` 目录。[官方社区主题索引](https://github.com/zyfzsi/NinebotDash-Themes)
+仓库根目录的 `ninebot-themes.json` 提供子主题选择，根目录的 `theme.json` 兼容六档版原有的市场登记。三个主题都以 GitHub 为主仓库、Gitee 为镜像。更新市场登记时，将 `registry/repos/` 中对应的注册文件提交到官方索引的 `repos/` 目录。[官方社区主题索引](https://github.com/zyfzsi/NinebotDash-Themes)
 
 ## 支持作者
 
