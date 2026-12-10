@@ -12,6 +12,7 @@ from pathlib import Path
 import resvg_py
 
 ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "themes/eva"
 SVG = "http://www.w3.org/2000/svg"
 ET.register_namespace("", SVG)
 
@@ -51,15 +52,15 @@ def render(master, names):
         sprite.extend(root.findall(f"{{{SVG}}}defs"))
         sprite.extend(paths)
         png = resvg_py.svg_to_bytes(svg_string=ET.tostring(sprite, encoding="unicode"), skip_system_fonts=True)
-        (ROOT / names[name]).write_bytes(png)
+        (PACKAGE / names[name]).write_bytes(png)
         written.add(name)
     return written
 
 
 def main():
-    manifest = json.loads((ROOT / "theme.json").read_text(encoding="utf-8"))
+    manifest = json.loads((PACKAGE / "theme.json").read_text(encoding="utf-8"))
     names = {Path(path).stem: path for path in manifest["assets"]}
-    (ROOT / "assets").mkdir(exist_ok=True)
+    (PACKAGE / "assets").mkdir(exist_ok=True)
     written = set()
     for master in sorted((ROOT / "artwork").glob("*.svg")):
         written.update(render(master, names))

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "eva_x2",
+  "version": "1.0.0",
+  "name": "EVA X2 · 贰号机",
+  "shortTag": "兽化暴走",
+  "subtitle": "交叉斩击撕开座舱，贰号机解除拘束",
+  "description": "选中主题即触发贰号机的交叉斩击与碎片过场。红甲、四眼与刀锋在暴走座舱中随出力和氮气点亮。任意档位或无档位信号时均可使用。",
+  "author": "SilenceXSJ",
+  "authorUrl": "https://github.com/SilenceXSJ",
+  "appearance": "dark",
+  "license": "GPL-3.0-only",
+  "brands": [
+    "all"
+  ],
+  "screens": [
+    "all"
+  ],
+  "tags": [
+    "scifi",
+    "mechanical",
+    "racing"
+  ],
+  "entryFile": "EVAX2Theme.swift",
+  "entry": "drawEVAX2Theme",
+  "preview": "preview.jpg",
+  "assets": [
+    "assets/eva_stage_x2.png"
+  ],
+  "capabilities": {
+    "reactive": true,
+    "navigation": true,
+    "mapBackdrop": true,
+    "continuousDynamic": true,
+    "fullScreenMap": false,
+    "requiresNinebotBLE": false,
+    "usesGear": false,
+    "nitroOpaqueTakeover": false,
+    "customWallpaper": false
+  },
+  "mirrors": []
+}

@@ -1,6 +1,22 @@
-# EVA · 六档座舱
+# EVA · NinebotDash 主题
 
-绫波零的培养舱、明日香的橙红色雷达、初号机脚下的裂痕，都随实车档位出现。EVA 是为 NinebotDash 绘制的社区仪表主题，主题 ID 为 `eva`。
+这个仓库提供三个可分别安装的仪表主题。想让座舱跟随实车档位变化，可以选六档版。车辆只有普通档位，或完全没有档位读数时，也能直接选初号机或贰号机。
+
+| 主题 | 选中后的表现 | 主题目录 |
+| --- | --- | --- |
+| EVA · 六档座舱 | 根据车辆上报的 A、E、D、S、X1、X2 切换角色和机体。 | [themes/eva](themes/eva) |
+| EVA X1 · 初号机 | 八角传送门开启，初号机踏裂地面，随后周期性抬头、张颚并释放气浪。 | [themes/eva_x1](themes/eva_x1) |
+| EVA X2 · 贰号机 | 交叉斩击与碎片带出暴走贰号机，四眼与刀锋随出力和氮气点亮。 | [themes/eva_x2](themes/eva_x2) |
+
+两个独立版在进入主题时各播放一次入场动画，画面中的 01、02 是机体编号。途中换档会继续显示同一台机体。
+
+| X1 初号机 | X2 贰号机 |
+| --- | --- |
+| ![紫色初号机与脚下的裂痕](themes/eva_x1/preview.jpg) | ![红色贰号机与发光刀锋](themes/eva_x2/preview.jpg) |
+
+## 六档座舱
+
+绫波零的培养舱、明日香的橙红色雷达、初号机脚下的裂痕，都随实车档位出现。
 
 ![EVA 六档渲染预览，上排为 A、E、D，下排为 S、X1、X2](docs/six-gears.jpg)
 
@@ -19,11 +35,15 @@
 
 ## 获取主题
 
-[下载 EVA 1.0.2 主题包](https://github.com/SilenceXSJ/NinebotDash-Theme-EVA/releases/download/v1.0.2/EVA-1.0.2.zip)。压缩包根目录包含 `theme.json`、`EVATheme.swift`、预览图和 18 张透明 PNG 分层。包内 ID 为 `eva`，官方索引规则对应的安装标识为 `hot.silencexsj.eva`。
+在 NinebotDash「主题市场 → Git 导入」粘贴 `SilenceXSJ/NinebotDash-Theme-EVA`，在子主题列表中选择上表的目录。也可以直接输入带子目录的地址，例如 `SilenceXSJ/NinebotDash-Theme-EVA@main#themes/eva_x1`。安装离线包时，在「主题市场 → ZIP 包」选择对应的 `.ndtheme` 或 `.zip` 文件。
 
-这个独立仓库使用 NinebotDash 的社区主题格式。应用内「主题市场」从官方索引获取主题列表。[官方社区主题索引](https://github.com/zyfzsi/NinebotDash-Themes)
+六档版继续使用 `eva` 和原市场安装标识 `hot.silencexsj.eva`，之前发布的离线包也可以单独安装。[下载六档版 1.0.2](https://github.com/SilenceXSJ/NinebotDash-Theme-EVA/releases/download/v1.0.2/EVA-1.0.2.zip)
 
-角色矢量母稿保存在 `artwork/`。修改母稿后，运行 `uv run scripts/render_assets.py` 即可重新生成全部 PNG 分层。
+## 维护主题
+
+三个主题的清单和预览各自在 `themes/` 下。共用的绘制源码在 `src/EVATheme.swift.j2`，角色矢量母稿在 `artwork/`。修改母稿后先运行 `uv run scripts/render_assets.py`。修改绘制源码、清单或贴图后，运行 `uv run scripts/build_themes.py`，即可刷新各包的单文件 Swift 入口和所需贴图。
+
+仓库根目录的 `ninebot-themes.json` 提供子主题选择，根目录的 `theme.json` 兼容六档版原有的市场登记。发布两个独立版时，将 `registry/repos/` 中的两个注册文件提交到官方索引的 `repos/` 目录。[官方社区主题索引](https://github.com/zyfzsi/NinebotDash-Themes)
 
 ## 支持作者
 

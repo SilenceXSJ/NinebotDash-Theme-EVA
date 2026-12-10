@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "eva_x1",
+  "version": "1.0.0",
+  "name": "EVA X1 · 初号机",
+  "shortTag": "初号觉醒",
+  "subtitle": "八角传送门开启，初号机踏裂地面",
+  "description": "选中主题即唤醒初号机。双脚落地后踏裂底板，抬头、张颚并以气浪震动座舱。任意档位或无档位信号时均可使用，车速、功率和氮气继续驱动仪表与机体灯光。",
+  "author": "SilenceXSJ",
+  "authorUrl": "https://github.com/SilenceXSJ",
+  "appearance": "dark",
+  "license": "GPL-3.0-only",
+  "brands": [
+    "all"
+  ],
+  "screens": [
+    "all"
+  ],
+  "tags": [
+    "scifi",
+    "mechanical",
+    "racing"
+  ],
+  "entryFile": "EVAX1Theme.swift",
+  "entry": "drawEVAX1Theme",
+  "preview": "preview.jpg",
+  "assets": [
+    "assets/eva_stage_x1.png",
+    "assets/eva_stage_x1_head.png",
+    "assets/eva_stage_x1_jaw.png"
+  ],
+  "capabilities": {
+    "reactive": true,
+    "navigation": true,
+    "mapBackdrop": true,
+    "continuousDynamic": true,
+    "fullScreenMap": false,
+    "requiresNinebotBLE": false,
+    "usesGear": false,
+    "nitroOpaqueTakeover": false,
+    "customWallpaper": false
+  },
+  "mirrors": []
+}

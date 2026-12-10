@@ -1,8 +1,9 @@
 // Copyright (c) 2026 SilenceXSJ
 // SPDX-License-Identifier: GPL-3.0-only
 // Licensed under the GNU General Public License v3.0 with additional terms under Section 7 (see NOTICE).
-// Modified 2026-12-09 for the independent EVA theme package.
+// Modified 2026-12-10 for the unofficial EVA theme collection.
 // Evangelion character rights remain with their respective owners.
+// Generated from src/EVATheme.swift.j2 by scripts/build_themes.py.
 import Foundation
 
 // @ninebot-theme
@@ -258,6 +259,15 @@ private func evaLayout(_ ctx: DashThemeContext, _ ground: EVAGroundFrame?) -> EV
                           mapMix: mapMode ? stage.navMixEase : 0.0, ground: ground)
 }
 
+private func evaGroundPressure(_ ctx: DashThemeContext, _ previous: Double) -> Double {
+    let drive = ctx.signals.hasPower ? ctx.power.outputFrac : 0.0
+    let load = 0.46 * ctx.fx.speedFrac + 0.54 * drive
+    if load > previous {
+        return ctx.fx.didSnap ? load : reactiveExpEase(previous, load, ctx.fx.dt, 0.22)
+    }
+    return previous
+}
+
 public func drawEVATheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX: ReactiveThemeState, s: TelemetrySnapshot) {
     let wasX1 = reactiveFX.activeThemeKey == "eva" && resolveAsukaStage(reactiveFX.activeGearLabel).kind == AsukaStage.X1
     let lastStamp = reactiveFX.lastStamp
@@ -287,11 +297,7 @@ public func drawEVATheme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX: 
             age = asukaX1BreathPeriod + dRem(age, asukaX1BreathPeriod)
         }
         if current.kind == AsukaStage.X1 && age >= 0.0 {
-            let drive = ctx.signals.hasPower ? ctx.power.outputFrac : 0.0
-            let load = 0.46 * ctx.fx.speedFrac + 0.54 * drive
-            if load > pressure {
-                pressure = ctx.fx.didSnap ? load : reactiveExpEase(pressure, load, ctx.fx.dt, 0.22)
-            }
+            pressure = evaGroundPressure(ctx, pressure)
         }
         reactiveFX.ambientPhase = (age + entranceDelay) / timeline
         reactiveFX.warpSurge = pressure
@@ -350,6 +356,7 @@ private func evaScene(_ canvas: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalett
         canvas.clipRect(rect: DashRect(x: work.x, y: work.y, width: work.width, height: f.footerY - work.y))
         evaGroundCracks(canvas, f, asukaX1Pose(portrait, spin))
     }
+
     canvas.restore()
     canvas.save()
     canvas.clipOutKeepouts()
@@ -427,7 +434,17 @@ private func evaPortraitRect(_ f: EVAFrame, _ g: AsukaStagePalette, _ zoom: Doub
         // Leave the foreshortened near knee and lance fully visible above the footer.
         y = dMin(y, dMin(f.footerY, lane.maxY) - height)
     }
+
     return DashRect(x: dClamp(x, lane.minX, lane.maxX - width), y: y, width: width, height: height)
+}
+
+private func evaUnit01Silhouette(_ c: DashCanvas, _ f: EVAFrame, _ rect: DashRect, _ spin: Double) {
+    let body = asukaX1Pose(rect, spin)
+    let phase = dRem(f.ground?.elapsed ?? 0.0, asukaX1BreathPeriod)
+    let face = asukaX1FacePose(body, phase, false)
+    asukaSpriteDraw(c, "eva_stage_x1", body)
+    asukaSpriteDraw(c, "eva_stage_x1_head", face.head)
+    asukaSpriteDraw(c, "eva_stage_x1_jaw", face.jaw)
 }
 
 private func evaPortrait(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ lite: Bool) {
@@ -447,12 +464,7 @@ private func evaPortrait(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette,
         } else if g.kind == AsukaStage.S {
             evaShinji(c, f, g, rect, spin, 0.0, true)
         } else if g.kind == AsukaStage.X1 {
-            let body = asukaX1Pose(rect, spin)
-            let phase = dRem(f.ground?.elapsed ?? 0.0, asukaX1BreathPeriod)
-            let face = asukaX1FacePose(body, phase, false)
-            asukaSpriteDraw(c, "eva_stage_x1", body)
-            asukaSpriteDraw(c, "eva_stage_x1_head", face.head)
-            asukaSpriteDraw(c, "eva_stage_x1_jaw", face.jaw)
+            evaUnit01Silhouette(c, f, rect, spin)
         } else {
             asukaSpriteDraw(c, "eva_stage_x2", asukaSpriteRoot(rect, 670.0, 900.0, spin))
         }
@@ -465,8 +477,10 @@ private func evaPortrait(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette,
         evaRei(c, f, g, rect, spin, nitro)
     } else if g.kind == AsukaStage.S {
         evaShinji(c, f, g, rect, spin, nitro)
-    } else if g.kind == AsukaStage.X1 || g.kind == AsukaStage.X2 {
-        evaMech(c, f, g, rect, spin, nitro)
+    } else if g.kind == AsukaStage.X1 {
+        evaUnit01(c, f, g, rect, spin, nitro)
+    } else if g.kind == AsukaStage.X2 {
+        evaUnit02(c, f, g, rect, spin, nitro)
     } else {
         evaDrawPilot(c, rect, f.ctx.now, nitro)
     }
@@ -1286,6 +1300,7 @@ private func asukaGroundTreadLip(_ c: DashCanvas, _ pose: AsukaSpritePose, _ sit
 }
 
 // Centers are fractions of the SVG viewBox. Halo radii are fractions of its height.
+
 private struct EVALens {
     let x: Double
     let y: Double
@@ -1786,48 +1801,47 @@ private func asukaX1RoarScene(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePal
     c.restore()
 }
 
-private func evaMech(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ nitro: Double) {
-    let beast = g.kind == AsukaStage.X2
-    let t = f.ctx.now
-    let energy = evaEnergy(f)
-    let pose: AsukaSpritePose
-    if beast {
-        let base = asukaSpriteRoot(rect, 670.0, 900.0, 0.0)
-        let degrees = spin * 180.0 / DASH_PI
-        let breath = 1.0 + 0.006 * dSin(t * 2.0 * DASH_PI / 3.40)
-        // Two damped lateral beats inside a 160 ms window, at most once per 4.7 s.
-        let window = dClamp(dRem(t, 4.7) / 0.16, 0.0, 1.0)
-        let envelope = dSin(window * DASH_PI)
-        let shake = mPx(f.ctx.metrics, 0.9) * smoothstep((energy - 0.85) / 0.12) * envelope * dSin(window * 4.0 * DASH_PI)
-        pose = asukaSpriteJoint(base, 335.0, 891.0, degrees, 1.0, breath, shake / base.unit)
-    } else {
-        pose = asukaX1Pose(rect, spin)
-        evaLanceWings(c, f, g, pose)
-    }
-    if beast {
-        c.setShadow(blur: rect.height * (0.021 + 0.013 * nitro), color: withAlpha(g.primary, 0.82 + 0.18 * nitro))
-    }
-    let armor = beast ? "eva_stage_x2" : "eva_stage_x1"
-    asukaSpriteDraw(c, armor, pose)
+private func evaArmor(_ c: DashCanvas, _ name: String, _ pose: AsukaSpritePose, _ nitro: Double) {
+    asukaSpriteDraw(c, name, pose)
     c.clearShadow()
     if nitro > 0.0 {
-        asukaSpriteDraw(c, armor, pose, 0.28 * nitro, true)
+        asukaSpriteDraw(c, name, pose, 0.28 * nitro, true)
     }
-    let pulse = dLerp(energy * (0.73 + 0.15 * dSin(t * (beast ? 6.2 : 4.2))), 1.0, nitro)
-    if !beast {
-        if nitro > 0.0 {
-            asukaSpriteGlow(c, pose, 370.0, 92.0, 50.0, g.secondary, 0.75 * nitro)
-            asukaSpriteGlow(c, pose, 79.0, 504.0, 40.0, g.secondary, 0.67 * nitro)
-        }
-        let elapsed = f.ground?.elapsed ?? 0.0
-        let pressure = f.ground?.pressure ?? 0.0
-        asukaGroundTreadLip(c, pose, asukaGroundFar, elapsed, pressure)
-        asukaGroundTreadLip(c, pose, asukaGroundNear, elapsed, pressure)
-        let phase = dRem(elapsed, asukaX1BreathPeriod)
-        asukaX1Face(c, pose, phase, energy, g, f.ground?.roarRelease, nitro)
-        evaWeaponLight(c, pose, false, pulse)
-        return
+}
+
+private func evaUnit01(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ nitro: Double) {
+    let pose = asukaX1Pose(rect, spin)
+    evaLanceWings(c, f, g, pose)
+    evaArmor(c, "eva_stage_x1", pose, nitro)
+    let energy = evaEnergy(f)
+    let pulse = dLerp(energy * (0.73 + 0.15 * dSin(f.ctx.now * 4.2)), 1.0, nitro)
+    if nitro > 0.0 {
+        asukaSpriteGlow(c, pose, 370.0, 92.0, 50.0, g.secondary, 0.75 * nitro)
+        asukaSpriteGlow(c, pose, 79.0, 504.0, 40.0, g.secondary, 0.67 * nitro)
     }
+    let elapsed = f.ground?.elapsed ?? 0.0
+    let pressure = f.ground?.pressure ?? 0.0
+    asukaGroundTreadLip(c, pose, asukaGroundFar, elapsed, pressure)
+    asukaGroundTreadLip(c, pose, asukaGroundNear, elapsed, pressure)
+    let phase = dRem(elapsed, asukaX1BreathPeriod)
+    asukaX1Face(c, pose, phase, energy, g, f.ground?.roarRelease, nitro)
+    evaWeaponLight(c, pose, false, pulse)
+}
+
+private func evaUnit02(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _ rect: DashRect, _ spin: Double, _ nitro: Double) {
+    let t = f.ctx.now
+    let energy = evaEnergy(f)
+    let base = asukaSpriteRoot(rect, 670.0, 900.0, 0.0)
+    let degrees = spin * 180.0 / DASH_PI
+    let breath = 1.0 + 0.006 * dSin(t * 2.0 * DASH_PI / 3.40)
+    // Two damped lateral beats inside a 160 ms window, at most once per 4.7 s.
+    let window = dClamp(dRem(t, 4.7) / 0.16, 0.0, 1.0)
+    let envelope = dSin(window * DASH_PI)
+    let shake = mPx(f.ctx.metrics, 0.9) * smoothstep((energy - 0.85) / 0.12) * envelope * dSin(window * 4.0 * DASH_PI)
+    let pose = asukaSpriteJoint(base, 335.0, 891.0, degrees, 1.0, breath, shake / base.unit)
+    c.setShadow(blur: rect.height * (0.021 + 0.013 * nitro), color: withAlpha(g.primary, 0.82 + 0.18 * nitro))
+    evaArmor(c, "eva_stage_x2", pose, nitro)
+    let pulse = dLerp(energy * (0.73 + 0.15 * dSin(t * 6.2)), 1.0, nitro)
     let ink = evaGreen
     for i in 0..<evaUnit02Lenses.count {
         let lens = evaUnit02Lenses[i]
@@ -2342,6 +2356,7 @@ private func evaLanceWings(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalett
 }
 
 // Each ejected pin has a steel piston, a bevelled case, three vents and a green latch.
+
 private struct AsukaHydraulicPin {
     let x: Double
     let y: Double
