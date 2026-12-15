@@ -653,10 +653,7 @@ private func evaShinji(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _
     let head = asukaSpriteJoint(torso, 277.0, 249.0, dLerp(-1.55, 2.05, effort), 1.0 + 0.019 * effort,
                                 1.0, 4.5 * effort, 4.0 * effort)
     asukaSpriteDraw(c, "eva_stage_s_head", head)
-    if lite {
-        return
-    }
-    let sync = dLerp(smoothstep((load - 0.55) / 0.45), 1.0, nitro)
+    let sync = lite ? 0.0 : dLerp(smoothstep((load - 0.55) / 0.45), 1.0, nitro)
     if sync > 0.0 {
         let near = asukaSpritePoint(head, 288.2, 187.7)
         let far = asukaSpritePoint(head, 386.4, 194.2)
@@ -668,6 +665,9 @@ private func evaShinji(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette, _
     let wind = f.ctx.fx.speedFrac * (0.55 * dSin(3.0 * phase - 0.82) + 0.18 * dSin(5.0 * phase - 1.10))
     let hair = asukaSpriteJoint(head, 335.0, 98.0, lag + wind)
     asukaSpriteDraw(c, "eva_stage_s_hair", hair)
+    if lite {
+        return
+    }
     let pulse = (0.14 + 0.14 * brace) * (0.48 + 0.52 * load)
     asukaSpriteGlow(c, torso, 345.0, 567.0, 36.0 + 33.0 * nitro, g.primary, dLerp(pulse, 0.91, nitro))
     asukaSpriteGlow(c, torso, 345.0, 564.0, 19.0 + 6.0 * nitro, g.secondary, dLerp(pulse + 0.22 * sync, 0.94, nitro))

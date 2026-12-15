@@ -37,7 +37,7 @@
 
 在 NinebotDash「主题市场 → Git 导入」粘贴 `SilenceXSJ/NinebotDash-Theme-EVA`，在子主题列表中选择上表的目录。也可以直接输入带子目录的地址，例如 `SilenceXSJ/NinebotDash-Theme-EVA@main#themes/eva_x1`。安装离线包时，在「主题市场 → ZIP 包」选择对应的 `.ndtheme` 或 `.zip` 文件。
 
-六档版继续使用 `eva` 和原市场安装标识 `hot.silencexsj.eva`，之前发布的离线包也可以单独安装。[下载六档版 1.0.2](https://github.com/SilenceXSJ/NinebotDash-Theme-EVA/releases/download/v1.0.2/EVA-1.0.2.zip)
+六档版继续使用 `eva` 和原市场安装标识 `hot.silencexsj.eva`，之前发布的离线包也可以单独安装。[下载六档版 1.0.3](https://github.com/SilenceXSJ/NinebotDash-Theme-EVA/releases/download/v1.0.3/EVA-1.0.3.zip)
 
 ## 维护主题
 
