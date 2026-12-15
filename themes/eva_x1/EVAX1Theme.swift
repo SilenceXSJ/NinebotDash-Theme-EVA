@@ -53,6 +53,7 @@ private struct AsukaStagePalette {
     let coreWhite: DashColor
     let powerBadge: String
     let footerStatus: String
+    let compactFooterStatus: String?
     let syncBase: Double
     let portraitH: Double
     let portraitOffset: Double
@@ -65,7 +66,8 @@ private let evaX1 = AsukaStagePalette(
     bgKanji: ["初", "号", "機"], bgNum: "01",
     primary: rgba(174.0, 122.0, 255.0), secondary: rgba(171.0, 255.0, 54.0), danger: rgba(255.0, 158.0, 39.0),
     bgGlow: rgba(78.0, 39.0, 144.0), coreWhite: rgba(246.0, 240.0, 255.0),
-    powerBadge: "覚醒出力 // AWAKE", footerStatus: "EVA-01 // AWAKENED", syncBase: 1.0, portraitH: 392.0, portraitOffset: -5.0,
+    powerBadge: "覚醒出力 // AWAKE", footerStatus: "EVA-01 // AWAKENED", compactFooterStatus: "EVA-01 // AWAKE",
+    syncBase: 1.0, portraitH: 392.0, portraitOffset: -5.0,
     portraitAspect: 646.0 / 900.0
 )
 
@@ -234,15 +236,23 @@ public func drawEVAX1Theme(canvas: DashCanvas, powerFX: PowerFXState, reactiveFX
     reactiveFX.warpSurge = pressure
     let ground = evaGroundFrame(age, pressure, elapsed >= duration)
     let frame = evaLayout(ctx, ground)
-    if elapsed < duration {
+    let changing = elapsed < duration
+    if changing {
         renderAsukaGearTransition(canvas, frame, current, current, elapsed / duration)
-        return
-    }
-    if let release = ground.roarRelease {
+    } else if let release = ground.roarRelease {
         asukaX1RoarScene(canvas, frame, current, release)
-        return
+    } else {
+        evaScene(canvas, frame, current, 1.0)
     }
-    evaScene(canvas, frame, current, 1.0)
+    // Keep moving effects out of the 480×272 panel's native ABS/lock, TCS
+    // and lamp clusters. These positions are fixed to the glass (issue #1).
+    if ctx.screen.id == "4.3inch" {
+        canvas.fillRect(rect: DashRect(x: 162.0, y: 246.0, width: 58.0, height: 24.0), color: evaBlack)
+        canvas.fillRect(rect: DashRect(x: 270.0, y: 246.0, width: 30.0, height: 24.0), color: evaBlack)
+        if changing {
+            canvas.fillRect(rect: DashRect(x: 375.0, y: 249.0, width: 105.0, height: 21.0), color: evaBlack)
+        }
+    }
 }
 
 private func evaNavViewportSlot(_ f: EVAFrame) -> SlotPlacement {
@@ -2873,11 +2883,12 @@ func evaWeatherIcon(_ condition: String) -> DashPath {
 private func evaFooter(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette) {
     let ctx = f.ctx
     let m = ctx.metrics
+    let panel43 = ctx.screen.id == "4.3inch"
     let work = f.stage.workRect
     let top = f.footerY
     let h = work.maxY - top - mHy(m, 6.5)
     let rect = DashRect(x: work.minX, y: top, width: work.width, height: h)
-    c.fillRect(rect: rect, color: rgba(4.0, 5.0, 8.0, 0.90))
+    c.fillRect(rect: rect, color: panel43 ? evaBlack : rgba(4.0, 5.0, 8.0, 0.90))
     c.drawLine(x1: rect.minX, y1: top, x2: rect.maxX, y2: top, color: withAlpha(g.primary, 0.28), width: mLine(m, 4.8))
     c.drawLine(x1: rect.minX, y1: top, x2: rect.maxX, y2: top, color: g.primary, width: mLine(m, 2.0))
     if g.kind == AsukaStage.X1 || g.kind == AsukaStage.X2 {
@@ -2893,7 +2904,9 @@ private func evaFooter(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette) {
     if g.kind != AsukaStage.A && g.kind != AsukaStage.E {
         let cap = mWx(m, 16.0)
         evaStripe(c, DashRect(x: work.minX, y: top + 2.0, width: cap, height: h - 2.0), withAlpha(g.primary, 0.84), mPx(m, 11.0), mPx(m, ctx.now * 25.0))
-        evaStripe(c, DashRect(x: work.maxX - cap, y: top + 2.0, width: cap, height: h - 2.0), withAlpha(g.primary, 0.84), mPx(m, 11.0), -mPx(m, ctx.now * 25.0))
+        if !panel43 {
+            evaStripe(c, DashRect(x: work.maxX - cap, y: top + 2.0, width: cap, height: h - 2.0), withAlpha(g.primary, 0.84), mPx(m, 11.0), -mPx(m, ctx.now * 25.0))
+        }
     }
     var left = work.minX + mWx(m, 26.0)
     var right = work.maxX - mWx(m, 26.0)
@@ -2915,7 +2928,12 @@ private func evaFooter(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette) {
     c.drawLine(x1: x, y1: y - mHy(m, 10.0), x2: x, y2: y + mHy(m, 10.0), color: divider, width: mLine(m, 1.5))
     x += mWx(m, 10.0)
     let trip = "\(fmt1(ctx.s.displayedTripDistanceKm)) km"
-    let tripPt = mSp(m, 19.5)
+    let tires = ctx.s.tirePressure
+    let showTires = hasPriorityTirePressure(ctx) && tires.hasSamples
+    let tripUnits = 0.56 * toDouble(strLen(trip))
+    let frontX = 117.0
+    let reserveFront = panel43 && showTires && (tires.frontPressureBar != nil || tires.frontTemperatureC != nil)
+    let tripPt = reserveFront ? dMin(mSp(m, 19.5), (frontX - x - 5.0) / tripUnits) : mSp(m, 19.5)
     let tagPt = mSp(m, 16.5)
     if tight {
         evaLabel(c, "TRIP", x, y - mHy(m, 12.0), tagPt * 0.85, g.primary)
@@ -2925,17 +2943,23 @@ private func evaFooter(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette) {
         x += tagPt * 2.68
         evaLabel(c, trip, x, y, tripPt, g.coreWhite)
     }
-    x += tripPt * (0.56 * toDouble(strLen(trip))) + mWx(m, 13.0)
-    let tires = ctx.s.tirePressure
-    if hasPriorityTirePressure(ctx) && tires.hasSamples {
-        c.drawLine(x1: x, y1: y - mHy(m, 10.0), x2: x, y2: y + mHy(m, 10.0), color: divider, width: mLine(m, 1.5))
-        x += mWx(m, 10.0)
+    x += tripPt * tripUnits + mWx(m, 13.0)
+    if showTires {
+        // The 480×272 panel overlays ABS/lock at x≈165–217, TCS at 272–295
+        // and lamps from 379 to the right edge. Keep readings in the gaps.
+        if panel43 {
+            x = frontX
+        } else {
+            c.drawLine(x1: x, y1: y - mHy(m, 10.0), x2: x, y2: y + mHy(m, 10.0), color: divider, width: mLine(m, 1.5))
+            x += mWx(m, 10.0)
+        }
         x = evaWheel(c, m, "F", tires.frontPressureBar, tires.frontTemperatureC, x, y, tight, g)
-        x = evaWheel(c, m, "R", tires.rearPressureBar, tires.rearTemperatureC, x, y, tight, g)
+        x = evaWheel(c, m, "R", tires.rearPressureBar, tires.rearTemperatureC, panel43 ? 224.0 : x, y, tight, g)
     }
     let room = right - x
     guard room > 0.0 else { return }
-    let statusUnits = 0.63 * toDouble(strLen(g.footerStatus))
+    let status = panel43 ? (g.compactFooterStatus ?? g.footerStatus) : g.footerStatus
+    let statusUnits = 0.63 * toDouble(strLen(status))
     let statusPt = dMin(mSp(m, 16.5), room / statusUnits)
     var statusY = y
     let weather = ctx.s.weather
@@ -2950,7 +2974,11 @@ private func evaFooter(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette) {
         var start = x + gap
         var weatherY = y
         var size = weatherPt
-        if room >= weatherPt * units + statusPt * statusUnits + 2.0 * gap {
+        if panel43 {
+            // Bias weather left, keeping wide negative temperatures clear of TCS.
+            size = dMin(weatherPt, 66.0 / units)
+            start = dMax(302.0, 332.0 - size * units * 0.5)
+        } else if room >= weatherPt * units + statusPt * statusUnits + 2.0 * gap {
             c.drawLine(x1: x, y1: y - mHy(m, 10.0), x2: x, y2: y + mHy(m, 10.0), color: divider, width: mLine(m, 1.5))
         } else {
             size = dMin(weatherPt, room / units)
@@ -2967,7 +2995,8 @@ private func evaFooter(_ c: DashCanvas, _ f: EVAFrame, _ g: AsukaStagePalette) {
             evaLabel(c, temperature, start + size * 1.43, weatherY, size, g.coreWhite)
         }
     }
-    evaLabel(c, g.footerStatus, right, statusY, statusPt, g.secondary, DashTextAlign.right)
+    let ink = panel43 ? withAlpha(g.secondary, 0.35) : g.secondary
+    evaLabel(c, status, right, statusY, statusPt, ink, DashTextAlign.right)
 }
 
 private struct EVAShift {
